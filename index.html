@@ -2,22 +2,29 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Island Pun</title>
 <style>
   * { box-sizing: border-box; }
-  body {
+  html, body {
+    width: 100%;
+    height: 100vh;
+    height: 100dvh;
     margin: 0;
     overflow: hidden;
+    overscroll-behavior: none;
     background: #161e30;
     color: #f7f5fa;
     font: 14px system-ui, sans-serif;
   }
   #view {
     display: block;
-    width: 100vw;
-    height: 100vh;
+    width: 100%;
+    height: 100%;
     touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
   }
   .panel {
     position: fixed;
@@ -28,7 +35,19 @@
     box-shadow: 0 8px 32px #0005;
     pointer-events: none;
   }
-  #info { top: 16px; left: 16px; min-width: 245px; }
+  #top-hud {
+    position: fixed;
+    top: max(16px, env(safe-area-inset-top));
+    left: max(16px, env(safe-area-inset-left));
+    right: max(16px, env(safe-area-inset-right));
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 8px;
+    pointer-events: none;
+  }
+  #info { position: static; min-width: 245px; }
   #job { color: #ffcf78; }
   #stats { margin-top: 5px; color: #d3d6e7; font-variant-numeric: tabular-nums; }
 
@@ -103,8 +122,199 @@
     margin: -13px 0 0 -10px;
   }
   [hidden] { display: none !important; }
-  /* The demo shows only the view and its prompt. */
-  body.demo #info, body.demo #help, body.demo #steer { display: none; }
+  /* The demo shows only the view and its prompt, plus the touch sound toggle on touch screens. */
+  body.demo #view { cursor: pointer; }
+  body.demo #info, body.demo #help, body.demo #steer,
+  body.demo #touch-steer, body.demo #touch-right { display: none; }
+  .touch-only { display: none; }
+  body.touch .touch-only { display: flex; }
+  body.touch #help { display: none; }
+  body.touch #top-hud {
+    top: max(10px, env(safe-area-inset-top));
+    left: max(10px, env(safe-area-inset-left));
+    right: max(10px, env(safe-area-inset-right));
+  }
+  body.touch #info {
+    padding: 8px 11px;
+    min-width: 0;
+    font-size: 12px;
+  }
+  body.touch #stats { margin-top: 3px; }
+  #touch-bar {
+    margin-left: auto;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 6px;
+    pointer-events: auto;
+  }
+  .touch-btn {
+    appearance: none;
+    border: 1px solid #dcd6ff44;
+    border-radius: 12px;
+    background: #14182bd8;
+    color: #f7f5fa;
+    font: 600 13px/1 system-ui, sans-serif;
+    padding: 0 12px;
+    min-height: 42px;
+    box-shadow: 0 6px 20px #0005;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+    -webkit-tap-highlight-color: transparent;
+    cursor: pointer;
+  }
+  .touch-btn.active,
+  .touch-btn:active {
+    background: #2b3559ee;
+    border-color: #8cf5cfcc;
+  }
+  .bar-btn {
+    min-height: 36px;
+    padding: 0 10px;
+    font-size: 12px;
+    border-radius: 10px;
+  }
+  #touch-steer {
+    position: fixed;
+    left: max(14px, env(safe-area-inset-left));
+    bottom: max(14px, env(safe-area-inset-bottom));
+    width: 158px;
+    height: 96px;
+    flex-direction: column;
+    align-items: center;
+    justify-content: space-between;
+    padding: 9px 12px 12px;
+    background: #14182bd0;
+    border: 1px solid #dcd6ff44;
+    border-radius: 18px;
+    box-shadow: 0 8px 28px #0006;
+    pointer-events: auto;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  #touch-steer.active { border-color: #8cf5cfbb; }
+  #touch-steer-label {
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: .04em;
+    color: #d3d6e7;
+    pointer-events: none;
+  }
+  #touch-steer-slot {
+    position: relative;
+    width: 100%;
+    height: 46px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 6px;
+    border-radius: 23px;
+    background: #dcd6ff1c;
+    color: #d3d6e799;
+    font-size: 14px;
+    font-weight: 700;
+    pointer-events: none;
+  }
+  #touch-steer-center {
+    position: absolute;
+    top: 8px;
+    bottom: 8px;
+    left: 50%;
+    width: 2px;
+    transform: translateX(-50%);
+    background: #8cf5cf88;
+  }
+  #touch-steer-knob {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 42px;
+    height: 42px;
+    margin: -21px 0 0 -21px;
+    border-radius: 50%;
+    background: #2a3454f0;
+    border: 2px solid #8cf5cfcc;
+    box-shadow: 0 4px 12px #0007;
+  }
+  #touch-steer.active #touch-steer-knob { background: #3e527df5; }
+  #touch-right {
+    position: fixed;
+    right: max(14px, env(safe-area-inset-right));
+    bottom: max(14px, env(safe-area-inset-bottom));
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 8px;
+    pointer-events: none;
+  }
+  #touch-actions,
+  #touch-pedals {
+    display: flex;
+    gap: 8px;
+    pointer-events: auto;
+  }
+  #btn-interact {
+    border-color: #ffcf7899;
+    color: #ffcf78;
+    min-width: 84px;
+  }
+  #btn-handbrake,
+  #btn-sprint {
+    min-width: 80px;
+  }
+  #btn-brake {
+    min-width: 72px;
+    height: 62px;
+    border-color: #ff637c88;
+    color: #ffd1d9;
+  }
+  #btn-brake.active {
+    background: #4e2235ee;
+    border-color: #ff637c;
+  }
+  #btn-gas {
+    min-width: 84px;
+    height: 62px;
+    border-color: #72f5c699;
+    color: #c8ffee;
+  }
+  #btn-gas.active {
+    background: #1f4d46ee;
+    border-color: #72f5c6;
+  }
+  body.touch #steer {
+    bottom: max(14px, env(safe-area-inset-bottom));
+    width: min(220px, calc(100vw - 380px));
+  }
+  body.touch #msg {
+    bottom: calc(58px + env(safe-area-inset-bottom));
+    font-size: 13px;
+    padding: 9px 13px;
+  }
+  body.touch.demo #msg {
+    bottom: max(22px, env(safe-area-inset-bottom));
+  }
+  @media (max-width: 559px) {
+    body.touch #steer {
+      bottom: calc(136px + env(safe-area-inset-bottom));
+      width: min(230px, 66vw);
+    }
+    body.touch #msg {
+      bottom: calc(178px + env(safe-area-inset-bottom));
+    }
+    body.touch #touch-steer { width: 146px; height: 92px; }
+    body.touch #btn-brake { min-width: 66px; height: 58px; }
+    body.touch #btn-gas { min-width: 76px; height: 58px; }
+  }
+  @media (max-height: 430px) {
+    body.touch #touch-steer { height: 84px; padding: 7px 10px 10px; }
+    body.touch #btn-brake,
+    body.touch #btn-gas { height: 52px; }
+    body.touch .touch-btn { min-height: 36px; }
+  }
   #arrest {
     position: fixed;
     inset: 0;
@@ -141,10 +351,18 @@
 <body>
   <canvas id="view" aria-label="Third-person 3D city sandbox"></canvas>
 
-  <section id="info" class="panel">
-    <div id="job"></div>
-    <div id="stats"></div>
-  </section>
+  <header id="top-hud">
+    <section id="info" class="panel">
+      <div id="job"></div>
+      <div id="stats"></div>
+    </section>
+    <div id="touch-bar" class="touch-only" aria-label="Game controls">
+      <button id="btn-cam" type="button" class="touch-btn bar-btn">Satellite</button>
+      <button id="btn-sound" type="button" class="touch-btn bar-btn">Mute</button>
+      <button id="btn-pause" type="button" class="touch-btn bar-btn">Pause</button>
+      <button id="btn-restart" type="button" class="touch-btn bar-btn">Restart</button>
+    </div>
+  </header>
 
   <div id="help" class="panel">
     <b>W/S or Up/Down</b> forward / back · <b>A/D or Left/Right</b> turn · <b>E</b> enter / exit<br>
@@ -156,6 +374,28 @@
 
   <div id="steer" class="panel" aria-hidden="true">
     <div id="steer-track"><div id="steer-straight"></div><div id="steer-dot"><div id="arrow"></div></div></div>
+  </div>
+
+  <div id="touch-steer" class="touch-only" role="slider" aria-label="Steering" aria-valuemin="-100" aria-valuemax="100" aria-valuenow="0">
+    <span id="touch-steer-label">Turn</span>
+    <div id="touch-steer-slot" aria-hidden="true">
+      <span>&lt;</span>
+      <div id="touch-steer-center"></div>
+      <div id="touch-steer-knob"></div>
+      <span>&gt;</span>
+    </div>
+  </div>
+
+  <div id="touch-right" class="touch-only" aria-label="Movement controls">
+    <div id="touch-actions">
+      <button id="btn-interact" type="button" class="touch-btn" hidden>Enter</button>
+      <button id="btn-handbrake" type="button" class="touch-btn" hidden>Handbrake</button>
+      <button id="btn-sprint" type="button" class="touch-btn">Sprint</button>
+    </div>
+    <div id="touch-pedals">
+      <button id="btn-brake" type="button" class="touch-btn">Back</button>
+      <button id="btn-gas" type="button" class="touch-btn">Walk</button>
+    </div>
   </div>
 
   <div id="msg" class="panel" role="status" hidden></div>
@@ -329,7 +569,19 @@ const pick = list => list[Math.floor(rand() * list.length)];
 const vpMatrix = new Float32Array(16);
 const eyeUniform = new Float32Array(3);
 
-function updateViewProjMatrix(eye, tx, ty, tz, aspect, far) {
+const BASE_HALF_FOV_Y = 0.54;
+// Portrait phones have a narrow aspect ratio where the desktop vertical FOV
+// leaves only about 31 degrees horizontally; widening vertical FOV in portrait
+// keeps cross streets visible while staying safely below the 45-degree
+// satellite horizon angle.
+const MAX_PORTRAIT_HALF_FOV_Y = 0.66;
+const MIN_PORTRAIT_ASPECT_FOR_FOV = 0.5;
+function cameraHalfFovY(aspect) {
+  if (aspect >= 1) return BASE_HALF_FOV_Y;
+  return Math.min(MAX_PORTRAIT_HALF_FOV_Y, Math.atan(Math.tan(BASE_HALF_FOV_Y) / Math.max(aspect, MIN_PORTRAIT_ASPECT_FOR_FOV)));
+}
+
+function updateViewProjMatrix(eye, tx, ty, tz, aspect, far, halfFovY) {
   let zx = eye[0] - tx, zy = eye[1] - ty, zz = eye[2] - tz;
   const zLen = Math.hypot(zx, zy, zz) || 1;
   zx /= zLen; zy /= zLen; zz /= zLen;
@@ -347,7 +599,7 @@ function updateViewProjMatrix(eye, tx, ty, tz, aspect, far) {
   const ez = -(zx * eye[0] + zy * eye[1] + zz * eye[2]);
 
   const near = 0.45;
-  const f = 1 / Math.tan(0.54);
+  const f = 1 / Math.tan(halfFovY);
   const fx = f / aspect;
   const a = (far + near) / (near - far);
   const b = (2 * far * near) / (near - far);
@@ -1320,7 +1572,7 @@ const sound = {
     if (active && this.radio) this.scheduleRadio(t);
 
     const speed = game.car ? Math.abs(game.car.v) : 0;
-    const throttle = keys.has('w') || keys.has('arrowup');
+    const throttle = keys.has('w') || keys.has('arrowup') || (driveMouse.buttons & 1) !== 0 || touchInput.gas;
     ramp(this.engine.osc.frequency, 43 + speed * 2.35 + (throttle ? 12 : 0));
     ramp(this.engine.filter.frequency, 180 + speed * 17 + (throttle ? 140 : 0));
     ramp(this.engine.gain.gain, active && runningCar ? 0.11 + speed * 0.002 : 0);
@@ -1334,7 +1586,7 @@ const sound = {
     ramp(this.siren.gain.gain, active ? 0.15 * clamp(1 - nearestCop / 105, 0, 1) ** 1.5 : 0);
 
     if (active && !game.car && game.player.moving && game.time >= this.nextStepAt) {
-      this.nextStepAt = game.time + (keys.has('shift') ? 0.24 : 0.38);
+      this.nextStepAt = game.time + (keys.has('shift') || touchInput.sprint ? 0.24 : 0.38);
       this.noiseBurst(390 + Math.random() * 270, 0.073, 0.13);
     }
   },
@@ -1354,6 +1606,57 @@ function clearDriveMouse() {
 }
 const mouseSteer = () => driveMouse.steerActive ? driveMouse.steer : 0;
 const STEER_KEYS = new Set(['a', 'd', 'arrowleft', 'arrowright']);
+
+const TOUCH_STEER_HALF_SPAN_FRACTION = 0.42;
+const TOUCH_STEER_DEADZONE = 0.08;
+const TOUCH_STEER_KNOB_PADDING_PX = 23;
+const TOUCH_CAMERA_ORBIT_SCALE = 0.008;
+const touchInput = {
+  enabled: false,
+  steer: 0,
+  steerPointerId: null,
+  gas: false,
+  brake: false,
+  handbrake: false,
+  sprint: false,
+};
+const touchCamera = { pointerId: null, lastX: 0 };
+const touchHoldReleaseByKey = {};
+
+function enableTouchUi() {
+  if (touchInput.enabled) return;
+  touchInput.enabled = true;
+  document.body.classList.add('touch');
+}
+
+function updateTouchSteerVisual() {
+  const steerEl = hudEls.touchSteer;
+  const slotWidth = hudEls.touchSteerSlot.clientWidth;
+  const maxTravel = Math.max(0, slotWidth / 2 - TOUCH_STEER_KNOB_PADDING_PX);
+  hudEls.touchSteerKnob.style.transform = `translateX(${touchInput.steer * maxTravel}px)`;
+  steerEl.classList.toggle('active', touchInput.steerPointerId !== null);
+  steerEl.setAttribute('aria-valuenow', String(Math.round(touchInput.steer * 100)));
+}
+
+function clearTouchInput() {
+  touchInput.steer = 0;
+  touchInput.steerPointerId = null;
+  touchInput.gas = false;
+  touchInput.brake = false;
+  touchInput.handbrake = false;
+  touchInput.sprint = false;
+  touchCamera.pointerId = null;
+  for (const releaseHandler of Object.values(touchHoldReleaseByKey)) releaseHandler();
+  updateTouchSteerVisual();
+}
+
+function clearAllInput() {
+  keys.clear();
+  clearDriveMouse();
+  clearTouchInput();
+  game.camDragging = false;
+  game.interactQueued = false;
+}
 
 function syncMouseActor() {
   const actor = getActor();
@@ -1409,8 +1712,46 @@ const hudEls = {
   steer: $('steer'),
   steerTrack: $('steer-track'),
   steerDot: $('steer-dot'),
+  touchBar: $('touch-bar'),
+  btnCam: $('btn-cam'),
+  btnSound: $('btn-sound'),
+  btnPause: $('btn-pause'),
+  btnRestart: $('btn-restart'),
+  touchSteer: $('touch-steer'),
+  touchSteerLabel: $('touch-steer-label'),
+  touchSteerSlot: $('touch-steer-slot'),
+  touchSteerKnob: $('touch-steer-knob'),
+  touchRight: $('touch-right'),
+  touchPedals: $('touch-pedals'),
+  btnInteract: $('btn-interact'),
+  btnHandbrake: $('btn-handbrake'),
+  btnSprint: $('btn-sprint'),
+  btnBrake: $('btn-brake'),
+  btnGas: $('btn-gas'),
 };
-const hudCache = { job: '', stats: '', msg: null, steerWheel: null };
+const hudCache = {
+  job: '',
+  stats: '',
+  msg: null,
+  steerWheel: null,
+  steerTrackWidth: -1,
+  camLabel: '',
+  camHidden: null,
+  soundLabel: '',
+  pauseLabel: '',
+  pauseHidden: null,
+  restartHidden: null,
+  steerHidden: null,
+  steerLabel: '',
+  rightHidden: null,
+  pedalsHidden: null,
+  gasLabel: '',
+  brakeLabel: '',
+  handbrakeHidden: null,
+  sprintHidden: null,
+  interactLabel: '',
+  interactHidden: null,
+};
 
 const game = {
   player: null,
@@ -1550,8 +1891,8 @@ function resetGame() {
 
   sound.nextStepAt = 0;
   sound.nextCrashAt = 0;
-  keys.clear(); clearDriveMouse();
-  say('Walk to the mint car and press E.', 6);
+  clearAllInput();
+  say(touchInput.enabled ? 'Walk to the mint car and tap Enter.' : 'Walk to the mint car and press E.', 6);
 }
 
 // O(1) spatial-grid building collision check
@@ -1670,6 +2011,7 @@ window.addEventListener('keydown', e => {
 // seed, the route is fixed, and traffic stands still off the route, because
 // random routes through moving traffic crashed into cars and got stuck.
 const DEMO_PROMPT = 'Demo · M for music · any other key or click to play';
+const DEMO_TOUCH_PROMPT = 'Demo · Tap screen to play';
 // Camera schedule: chase camera, then satellite, then the roadside camera.
 const DEMO_SATELLITE_FROM = 5.5;
 const DEMO_ROADSIDE_FROM = 8;
@@ -2049,8 +2391,15 @@ window.addEventListener('keydown', e => {
   if (soundRunning || sound.muted) sound.toggleMute();
   else sound.activate();
 });
-window.addEventListener('click', () => {
+// Direct listener on the canvas because mobile Safari does not always bubble
+// click events from non-interactive elements to window.
+viewCanvas.addEventListener('click', () => {
   if (game.demo) exitDemo();
+});
+window.addEventListener('click', event => {
+  if (!game.demo) return;
+  if (event.target instanceof Element && event.target.closest('button')) return;
+  exitDemo();
 });
 
 function removeFromPursuit(car) {
@@ -2072,7 +2421,7 @@ function wreckPlayerCar() {
   markWreck(car);
   // The player stays in the wreck and gets out with E, as from any car;
   // moving the player out at once made the crash look like a jump.
-  say('Car totaled. Press E to get out.', 5);
+  say(touchInput.enabled ? 'Car totaled. Tap Exit to get out.' : 'Car totaled. Press E to get out.', 5);
 }
 
 function toggleVehicle() {
@@ -2285,9 +2634,7 @@ function beginArrest() {
 }
 
 function clearArrestInput() {
-  keys.clear();
-  clearDriveMouse();
-  game.interactQueued = false;
+  clearAllInput();
 }
 
 function finishArrest() {
@@ -2401,22 +2748,25 @@ function updatePlayer(dt) {
   syncMouseActor();
   const buttons = driveMouse.buttons;
   const pedal = Number((buttons & 1) !== 0) - Number((buttons & 2) !== 0);
-  const forward = Number(key('w', 'arrowup')) - Number(key('s', 'arrowdown')) || (game.car ? 0 : pedal);
+  const touchForward = Number(touchInput.gas || (!game.car && touchInput.sprint)) - Number(touchInput.brake);
+  const forward = Number(key('w', 'arrowup')) - Number(key('s', 'arrowdown')) || touchForward || (game.car ? 0 : pedal);
   const keyboardTurn = Number(key('d', 'arrowright')) - Number(key('a', 'arrowleft'));
+  const manualTurn = keyboardTurn || touchInput.steer || mouseSteer();
 
   // Player or driven car
   if (game.car) {
     const car = game.car;
     // In demo mode an autopilot drives instead of the player's input.
     const autopilot = game.demo ? demoDrive(car) : null;
-    const turnInput = autopilot ? autopilot.steer : keyboardTurn || mouseSteer();
+    const turnInput = autopilot ? autopilot.steer : manualTurn;
     // A wrecked car cannot drive; the player sits in it until pressing E.
     const wrecked = car.kind === 'wreck';
     const right = (buttons & 2) !== 0;
-    // Right mouse while rolling forward is the foot brake; Space is the handbrake.
-    const footBrake = autopilot ? autopilot.brake && car.v > 0 : !wrecked && right && car.v > 0;
-    const handbrake = !autopilot && !wrecked && keys.has(' ');
-    const throttle = autopilot ? autopilot.throttle : wrecked ? 0 : right ? (footBrake ? 0 : -1) : (buttons & 1) ? 1 : forward;
+    const brakePressed = right || touchInput.brake;
+    // Right mouse or touch Brake while rolling forward is the foot brake; Space or touch Handbrake is the handbrake.
+    const footBrake = autopilot ? autopilot.brake && car.v > 0 : !wrecked && brakePressed && car.v > 0;
+    const handbrake = !autopilot && !wrecked && (keys.has(' ') || touchInput.handbrake);
+    const throttle = autopilot ? autopilot.throttle : wrecked ? 0 : brakePressed ? (footBrake ? 0 : -1) : ((buttons & 1) || touchInput.gas) ? 1 : forward;
     const engine = car.slick ? SLICK_CAR_ENGINE : FAMILY_CAR_ENGINE;
     const revSpeed = car.slick ? -16 : -14;
     const slowBy = (speed, amount) => Math.sign(speed) * Math.max(0, Math.abs(speed) - amount);
@@ -2491,11 +2841,12 @@ function updatePlayer(dt) {
     advanceAir(game.player, dt);
   } else if (!(game.time < (game.player.getUpAt || 0))) {
     const p = game.player;
-    p.a -= (keyboardTurn || mouseSteer()) * WALK_TURN_RATE * dt;
+    p.a -= manualTurn * WALK_TURN_RATE * dt;
     game.camYaw = p.a;
     p.moving = forward !== 0;
     if (p.moving) {
-      const speed = keys.has('shift') && forward > 0 ? 9.8 : forward < 0 ? 3.9 : 5.3;
+      const sprinting = (keys.has('shift') || touchInput.sprint) && forward > 0;
+      const speed = sprinting ? 9.8 : forward < 0 ? 3.9 : 5.3;
       const x = p.x, z = p.z;
       movePerson(p, Math.sin(p.a) * forward * speed * dt, Math.cos(p.a) * forward * speed * dt, 0.48);
       p.moving = p.x !== x || p.z !== z;
@@ -2929,20 +3280,22 @@ function render(dt) {
     game.camEye[2] = lerp(game.camEye[2], desiredZ, blend);
   }
 
+  const aspect = w / h;
+  const halfFovY = cameraHalfFovY(aspect);
   const lookAhead = game.camSatellite || roadside ? 0 : game.car ? 3 : 1.25;
-  // The satellite view's top edge looks down at 45 - 31 = 14 degrees, so it
-  // meets the sea at height / sin(14 degrees); a fixed far distance cut the
-  // sea off in a straight line below the sky at high speed.
+  // The satellite view's top edge looks down at 45 degrees minus halfFovY, so
+  // it meets the sea at height / sin(45 deg - halfFovY); a fixed far distance
+  // cut the sea off in a straight line below the sky at high speed.
   const farDistance = game.camSatellite
-    ? Math.max(CHASE_FAR_DISTANCE, game.camEye[1] / Math.sin(Math.PI / 4 - 0.54) * 1.1)
+    ? Math.max(CHASE_FAR_DISTANCE, game.camEye[1] / Math.sin(Math.PI / 4 - halfFovY) * 1.1)
     : CHASE_FAR_DISTANCE;
-  const vp = updateViewProjMatrix(game.camEye, actor.x + sin * lookAhead, focusY + 0.24, actor.z + cos * lookAhead, w / h, farDistance);
+  const vp = updateViewProjMatrix(game.camEye, actor.x + sin * lookAhead, focusY + 0.24, actor.z + cos * lookAhead, aspect, farDistance, halfFovY);
 
   // Frustum + adaptive distance culling helper. The satellite camera stands
   // far behind the actor and looks down, so it adds its back distance to the
   // draw distance and widens the side slope, because the ground under a
   // tilted view is farther away, and so wider, than straight ahead.
-  const maxSideSlope = Math.tan(0.54) * (w / h) * (game.camSatellite ? 1.9 : 1.25);
+  const maxSideSlope = Math.tan(halfFovY) * aspect * (game.camSatellite ? 1.9 : 1.25);
   const extraDist = game.camSatellite ? camDist : 0;
   const inView = (obj, maxDist, pad) => {
     const dx = obj.x - game.camEye[0];
@@ -3023,31 +3376,106 @@ function render(dt) {
     hudEls.stats.textContent = statsText;
   }
 
+  const nearbyCar = game.car ? null : findNearbyCar();
   const prompt = game.paused
-    ? 'Paused · Esc to resume'
+    ? (touchInput.enabled ? 'Paused · Tap Resume' : 'Paused · Esc to resume')
     : game.demo
-      ? DEMO_PROMPT
+      ? (touchInput.enabled ? DEMO_TOUCH_PROMPT : DEMO_PROMPT)
     : game.time < game.noteUntil
       ? game.note
+      : touchInput.enabled
+        ? ''
       : game.car
         ? (Math.abs(game.car.v) < 8 ? 'E · Exit vehicle' : '')
-        : (() => {
-            const nearby = findNearbyCar();
-            if (!nearby) return '';
-            return game.policeFleet.includes(nearby) ? 'E · Commandeer police car' : 'E · Enter vehicle';
-          })();
+        : !nearbyCar
+          ? ''
+          : game.policeFleet.includes(nearbyCar) ? 'E · Commandeer police car' : 'E · Enter vehicle';
   if (hudCache.msg !== prompt) {
     hudCache.msg = prompt;
     hudEls.msg.hidden = !prompt;
     hudEls.msg.textContent = prompt;
   }
 
-  const shownSteer = mouseSteer();
-  if (hudCache.steerWheel !== shownSteer) {
+  const shownSteer = touchInput.steer || mouseSteer();
+  const trackWidth = hudEls.steerTrack.clientWidth;
+  if (hudCache.steerWheel !== shownSteer || hudCache.steerTrackWidth !== trackWidth) {
     hudCache.steerWheel = shownSteer;
-    const trackWidth = hudEls.steerTrack.clientWidth;
+    hudCache.steerTrackWidth = trackWidth;
     hudEls.steerDot.style.transform = `translateX(${shownSteer * trackWidth / 2}px)`;
   }
+
+  if (touchInput.enabled) {
+    updateTouchHud(nearbyCar);
+  }
+}
+
+function updateTouchHud(nearbyCar) {
+  const soundRunning = Boolean(sound.ctx && sound.ctx.state === 'running');
+  const camLabel = game.camSatellite ? 'Chase' : 'Satellite';
+  const camHidden = game.demo || game.paused;
+  const soundLabel = game.demo && !soundRunning && !sound.muted ? 'Sound' : sound.muted ? 'Unmute' : 'Mute';
+  const pauseLabel = game.paused ? 'Resume' : 'Pause';
+  const pauseHidden = game.demo;
+  const restartHidden = game.demo;
+
+  const controlsHidden = game.demo || game.paused || Boolean(arrest);
+  const inCar = Boolean(game.car);
+  const wrecked = Boolean(game.car && game.car.kind === 'wreck');
+  const steerHidden = controlsHidden || wrecked;
+  const steerLabel = inCar ? 'Steer' : 'Turn';
+  const pedalsHidden = wrecked;
+  const gasLabel = inCar ? 'Gas' : 'Walk';
+  const brakeLabel = inCar ? 'Brake' : 'Back';
+  const handbrakeHidden = !inCar || wrecked;
+  const sprintHidden = inCar;
+
+  const canExit = inCar && (Math.abs(game.car.v) < 8 || wrecked);
+  const interactHidden = !(canExit || Boolean(nearbyCar));
+  const interactLabel = canExit
+    ? 'Exit'
+    : nearbyCar && game.policeFleet.includes(nearbyCar)
+      ? 'Commandeer'
+      : 'Enter';
+
+  if (hudCache.camLabel !== camLabel) { hudCache.camLabel = camLabel; hudEls.btnCam.textContent = camLabel; }
+  if (hudCache.camHidden !== camHidden) { hudCache.camHidden = camHidden; hudEls.btnCam.hidden = camHidden; }
+  if (hudCache.soundLabel !== soundLabel) { hudCache.soundLabel = soundLabel; hudEls.btnSound.textContent = soundLabel; }
+  if (hudCache.pauseLabel !== pauseLabel) { hudCache.pauseLabel = pauseLabel; hudEls.btnPause.textContent = pauseLabel; }
+  if (hudCache.pauseHidden !== pauseHidden) { hudCache.pauseHidden = pauseHidden; hudEls.btnPause.hidden = pauseHidden; }
+  if (hudCache.restartHidden !== restartHidden) { hudCache.restartHidden = restartHidden; hudEls.btnRestart.hidden = restartHidden; }
+  if (hudCache.steerHidden !== steerHidden) {
+    hudCache.steerHidden = steerHidden;
+    hudEls.touchSteer.hidden = steerHidden;
+    if (steerHidden && touchInput.steerPointerId !== null) {
+      touchInput.steerPointerId = null;
+      touchInput.steer = 0;
+      updateTouchSteerVisual();
+    }
+  }
+  if (hudCache.steerLabel !== steerLabel) { hudCache.steerLabel = steerLabel; hudEls.touchSteerLabel.textContent = steerLabel; }
+  if (hudCache.rightHidden !== controlsHidden) { hudCache.rightHidden = controlsHidden; hudEls.touchRight.hidden = controlsHidden; }
+  if (hudCache.pedalsHidden !== pedalsHidden) {
+    hudCache.pedalsHidden = pedalsHidden;
+    hudEls.touchPedals.hidden = pedalsHidden;
+    if (pedalsHidden) {
+      touchHoldReleaseByKey.gas?.();
+      touchHoldReleaseByKey.brake?.();
+    }
+  }
+  if (hudCache.gasLabel !== gasLabel) { hudCache.gasLabel = gasLabel; hudEls.btnGas.textContent = gasLabel; }
+  if (hudCache.brakeLabel !== brakeLabel) { hudCache.brakeLabel = brakeLabel; hudEls.btnBrake.textContent = brakeLabel; }
+  if (hudCache.handbrakeHidden !== handbrakeHidden) {
+    hudCache.handbrakeHidden = handbrakeHidden;
+    hudEls.btnHandbrake.hidden = handbrakeHidden;
+    if (handbrakeHidden) touchHoldReleaseByKey.handbrake?.();
+  }
+  if (hudCache.sprintHidden !== sprintHidden) {
+    hudCache.sprintHidden = sprintHidden;
+    hudEls.btnSprint.hidden = sprintHidden;
+    if (sprintHidden) touchHoldReleaseByKey.sprint?.();
+  }
+  if (hudCache.interactLabel !== interactLabel) { hudCache.interactLabel = interactLabel; hudEls.btnInteract.textContent = interactLabel; }
+  if (hudCache.interactHidden !== interactHidden) { hudCache.interactHidden = interactHidden; hudEls.btnInteract.hidden = interactHidden; }
 }
 
 // ============================================================================
@@ -3062,8 +3490,7 @@ window.addEventListener('keydown', e => {
   if (!e.repeat && !sound.muted && k !== 'm') sound.activate();
   if (k === 'escape' && !e.repeat) {
     game.paused = !game.paused;
-    keys.clear(); clearDriveMouse();
-    game.interactQueued = false;
+    clearAllInput();
   } else if (k === 'm' && !e.repeat) {
     sound.toggleMute();
   } else if (k === 'r' && !e.repeat) {
@@ -3085,37 +3512,201 @@ window.addEventListener('keydown', e => {
 
 window.addEventListener('keyup', e => keys.delete(e.key.toLowerCase()));
 window.addEventListener('blur', () => {
-  keys.clear(); clearDriveMouse();
-  game.camDragging = false;
-  game.interactQueued = false;
+  clearAllInput();
   sound.update();
 });
-window.addEventListener('pointerdown', () => {
+window.addEventListener('pagehide', () => {
+  clearAllInput();
+  sound.update();
+});
+window.addEventListener('pointerdown', event => {
+  if (event.pointerType === 'touch') enableTouchUi();
   if (!sound.muted) sound.activate();
 });
-document.addEventListener('visibilitychange', () => sound.update());
+// Mobile Safari sometimes requires a touchend or click gesture to resume Web Audio.
+window.addEventListener('touchend', () => {
+  if (!sound.muted && (!sound.ctx || sound.ctx.state !== 'running')) sound.activate();
+}, { passive: true });
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) clearAllInput();
+  sound.update();
+});
 
-viewCanvas.addEventListener('contextmenu', e => e.preventDefault());
-viewCanvas.addEventListener('mousedown', e => {
-  if (!game.paused && (e.button === 0 || e.button === 2)) {
-    e.preventDefault();
-    syncMouseActor();
-    driveMouse.buttons = e.buttons & 3;
+function preventContextMenu(event) {
+  event.preventDefault();
+}
+viewCanvas.addEventListener('contextmenu', preventContextMenu);
+hudEls.touchBar.addEventListener('contextmenu', preventContextMenu);
+hudEls.touchSteer.addEventListener('contextmenu', preventContextMenu);
+hudEls.touchRight.addEventListener('contextmenu', preventContextMenu);
+
+function capturePointerSafely(element, pointerId) {
+  try {
+    element.setPointerCapture(pointerId);
+  } catch (_) {
+    // Window-level pointer listeners still track and release the pointer.
   }
-});
-window.addEventListener('mouseup', e => {
-  driveMouse.buttons &= e.buttons;
-  if (e.button === 1) game.camDragging = false;
-});
+}
+
 viewCanvas.addEventListener('auxclick', e => { if (e.button === 1) e.preventDefault(); });
-viewCanvas.addEventListener('pointerdown', e => {
-  if (!game.paused && e.button === 1) {
-    e.preventDefault();
+viewCanvas.addEventListener('pointerdown', event => {
+  if (game.paused || game.demo) return;
+  if (event.pointerType === 'mouse') {
+    if (event.button === 0 || event.button === 2) {
+      event.preventDefault();
+      syncMouseActor();
+      driveMouse.buttons = event.buttons & 3;
+    } else if (event.button === 1) {
+      event.preventDefault();
+      game.camDragging = true;
+      capturePointerSafely(viewCanvas, event.pointerId);
+    }
+    return;
+  }
+  if (event.pointerType === 'touch' && touchCamera.pointerId === null) {
+    event.preventDefault();
+    touchCamera.pointerId = event.pointerId;
+    touchCamera.lastX = event.clientX;
     game.camDragging = true;
-    viewCanvas.setPointerCapture(e.pointerId);
+    capturePointerSafely(viewCanvas, event.pointerId);
   }
 });
-viewCanvas.addEventListener('lostpointercapture', () => { game.camDragging = false; });
+window.addEventListener('pointerup', event => {
+  if (event.pointerType === 'mouse') {
+    driveMouse.buttons &= event.buttons;
+    if (event.button === 1) game.camDragging = false;
+    return;
+  }
+  if (event.pointerId === touchCamera.pointerId) {
+    touchCamera.pointerId = null;
+    game.camDragging = false;
+  }
+});
+window.addEventListener('pointercancel', event => {
+  if (event.pointerId === touchCamera.pointerId) {
+    touchCamera.pointerId = null;
+    game.camDragging = false;
+  }
+});
+viewCanvas.addEventListener('lostpointercapture', event => {
+  if (event.pointerType === 'mouse' || event.pointerId === touchCamera.pointerId) {
+    if (event.pointerId === touchCamera.pointerId) touchCamera.pointerId = null;
+    game.camDragging = false;
+  }
+});
+window.addEventListener('pointermove', event => {
+  if (game.paused || event.pointerId !== touchCamera.pointerId) return;
+  const deltaX = clamp(event.clientX - touchCamera.lastX, -120, 120);
+  touchCamera.lastX = event.clientX;
+  game.camOrbit -= deltaX * TOUCH_CAMERA_ORBIT_SCALE;
+  game.camEye = null;
+});
+
+function computeTouchSteer(clientX) {
+  const rect = hudEls.touchSteer.getBoundingClientRect();
+  const halfSpan = Math.max(1, rect.width * TOUCH_STEER_HALF_SPAN_FRACTION);
+  const raw = clamp((clientX - (rect.left + rect.width / 2)) / halfSpan, -1, 1);
+  if (Math.abs(raw) <= TOUCH_STEER_DEADZONE) return 0;
+  return Math.sign(raw) * (Math.abs(raw) - TOUCH_STEER_DEADZONE) / (1 - TOUCH_STEER_DEADZONE);
+}
+
+hudEls.touchSteer.addEventListener('pointerdown', event => {
+  if (game.paused || game.demo) return;
+  event.preventDefault();
+  event.stopPropagation();
+  enableTouchUi();
+  touchInput.steerPointerId = event.pointerId;
+  touchInput.steer = computeTouchSteer(event.clientX);
+  capturePointerSafely(hudEls.touchSteer, event.pointerId);
+  updateTouchSteerVisual();
+});
+window.addEventListener('pointermove', event => {
+  if (event.pointerId !== touchInput.steerPointerId) return;
+  touchInput.steer = computeTouchSteer(event.clientX);
+  updateTouchSteerVisual();
+});
+function releaseTouchSteer(event) {
+  if (event.pointerId !== touchInput.steerPointerId) return;
+  touchInput.steerPointerId = null;
+  touchInput.steer = 0;
+  updateTouchSteerVisual();
+}
+window.addEventListener('pointerup', releaseTouchSteer);
+window.addEventListener('pointercancel', releaseTouchSteer);
+hudEls.touchSteer.addEventListener('lostpointercapture', releaseTouchSteer);
+
+function bindTouchHold(keyName, buttonEl, onChange) {
+  const activePointers = new Set();
+  const syncState = () => {
+    const pressed = activePointers.size > 0;
+    buttonEl.classList.toggle('active', pressed);
+    onChange(pressed);
+  };
+  touchHoldReleaseByKey[keyName] = () => {
+    if (activePointers.size === 0) return;
+    activePointers.clear();
+    syncState();
+  };
+  buttonEl.addEventListener('pointerdown', event => {
+    if (game.paused || game.demo) return;
+    event.preventDefault();
+    event.stopPropagation();
+    enableTouchUi();
+    activePointers.add(event.pointerId);
+    capturePointerSafely(buttonEl, event.pointerId);
+    syncState();
+  });
+  const release = event => {
+    if (!activePointers.delete(event.pointerId)) return;
+    syncState();
+  };
+  window.addEventListener('pointerup', release);
+  window.addEventListener('pointercancel', release);
+  buttonEl.addEventListener('lostpointercapture', release);
+}
+
+bindTouchHold('gas', hudEls.btnGas, pressed => { touchInput.gas = pressed; });
+bindTouchHold('brake', hudEls.btnBrake, pressed => { touchInput.brake = pressed; });
+bindTouchHold('handbrake', hudEls.btnHandbrake, pressed => { touchInput.handbrake = pressed; });
+bindTouchHold('sprint', hudEls.btnSprint, pressed => { touchInput.sprint = pressed; });
+
+for (const tapButton of [hudEls.btnInteract, hudEls.btnCam, hudEls.btnSound, hudEls.btnPause, hudEls.btnRestart]) {
+  tapButton.addEventListener('pointerdown', event => {
+    if (event.pointerType === 'touch') enableTouchUi();
+    event.stopPropagation();
+  });
+}
+
+hudEls.btnInteract.addEventListener('click', () => {
+  if (game.paused || game.demo) return;
+  game.interactQueued = true;
+});
+hudEls.btnCam.addEventListener('click', () => {
+  if (game.paused || game.demo) return;
+  game.camSatellite = !game.camSatellite;
+  game.camEye = null;
+});
+hudEls.btnSound.addEventListener('click', () => {
+  const soundRunning = Boolean(sound.ctx && sound.ctx.state === 'running');
+  if (game.demo && !soundRunning && !sound.muted) {
+    sound.activate();
+  } else {
+    sound.toggleMute();
+  }
+});
+hudEls.btnPause.addEventListener('click', () => {
+  if (game.demo) return;
+  game.paused = !game.paused;
+  clearAllInput();
+});
+hudEls.btnRestart.addEventListener('click', () => {
+  if (game.demo) return;
+  resetGame();
+});
+
+if (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) {
+  enableTouchUi();
+}
 // Mouse steering works like a wheel, in a car and on foot: the cursor's
 // horizontal offset from the canvas center (above the character) sets the
 // steering, so a steady turn needs no mouse travel. Movement-based turning made
@@ -3148,7 +3739,7 @@ window.addEventListener('pointermove', e => {
   }
 });
 viewCanvas.addEventListener('dblclick', () => {
-  if (game.paused || document.pointerLockElement === viewCanvas) return;
+  if (touchInput.enabled || game.paused || document.pointerLockElement === viewCanvas) return;
   try { viewCanvas.requestPointerLock?.()?.catch(() => {}); } catch (_) { /* Unlocked input still works. */ }
 });
 document.addEventListener('pointerlockchange', () => {
