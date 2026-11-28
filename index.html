@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Island Pun</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23161e30'/%3E%3Crect x='10' y='14' width='44' height='36' rx='8' fill='%23ebce97'/%3E%3Crect x='15' y='19' width='34' height='26' rx='4' fill='%23414252'/%3E%3Crect x='24' y='26' width='16' height='10' rx='3' fill='%238cf5cf'/%3E%3C/svg%3E">
 <style>
   * { box-sizing: border-box; }
   html, body {
@@ -82,6 +83,25 @@
     text-align: center;
     color: #a0ffdf;
   }
+  #demo-bar {
+    bottom: max(22px, env(safe-area-inset-bottom));
+    left: 50%;
+    transform: translateX(-50%);
+    max-width: 90vw;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    pointer-events: auto;
+    color: #a0ffdf;
+    text-align: center;
+  }
+  #btn-play {
+    border-color: #72f5c699;
+    color: #c8ffee;
+    padding: 0 16px;
+  }
   #error {
     top: 50%;
     left: 50%;
@@ -122,8 +142,9 @@
     margin: -13px 0 0 -10px;
   }
   [hidden] { display: none !important; }
-  /* The demo shows only the view and its prompt, plus the touch sound toggle on touch screens. */
-  body.demo #view { cursor: pointer; }
+  /* The demo shows only the view and its prompt bar, plus the touch sound toggle on touch screens. */
+  body.demo #view { cursor: grab; }
+  body.demo #view.dragging { cursor: grabbing; }
   body.demo #info, body.demo #help, body.demo #steer,
   body.demo #touch-steer, body.demo #touch-right { display: none; }
   .touch-only { display: none; }
@@ -140,12 +161,23 @@
     font-size: 12px;
   }
   body.touch #stats { margin-top: 3px; }
-  #touch-bar {
+  #top-controls {
     margin-left: auto;
+    display: flex;
     flex-wrap: wrap;
     justify-content: flex-end;
     gap: 6px;
     pointer-events: auto;
+  }
+  #touch-bar {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 6px;
+    pointer-events: auto;
+  }
+  #btn-tough {
+    border-color: #ffcf7899;
+    color: #ffcf78;
   }
   .touch-btn {
     appearance: none;
@@ -179,15 +211,15 @@
     position: fixed;
     left: max(14px, env(safe-area-inset-left));
     bottom: max(14px, env(safe-area-inset-bottom));
-    width: 158px;
-    height: 96px;
-    flex-direction: column;
+    width: 140px;
+    height: 140px;
+    display: flex;
     align-items: center;
-    justify-content: space-between;
-    padding: 9px 12px 12px;
+    justify-content: center;
+    padding: 10px;
     background: #14182bd0;
     border: 1px solid #dcd6ff44;
-    border-radius: 18px;
+    border-radius: 50%;
     box-shadow: 0 8px 28px #0006;
     pointer-events: auto;
     touch-action: none;
@@ -197,37 +229,45 @@
     -webkit-tap-highlight-color: transparent;
   }
   #touch-steer.active { border-color: #8cf5cfbb; }
-  #touch-steer-label {
-    font-size: 11px;
-    font-weight: 600;
-    letter-spacing: .04em;
-    color: #d3d6e7;
-    pointer-events: none;
-  }
   #touch-steer-slot {
     position: relative;
     width: 100%;
-    height: 46px;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 0 6px;
-    border-radius: 23px;
+    height: 100%;
+    border-radius: 50%;
     background: #dcd6ff1c;
-    color: #d3d6e799;
-    font-size: 14px;
-    font-weight: 700;
     pointer-events: none;
   }
-  #touch-steer-center {
+  #touch-steer-center-x,
+  #touch-steer-center-y {
     position: absolute;
-    top: 8px;
-    bottom: 8px;
-    left: 50%;
-    width: 2px;
-    transform: translateX(-50%);
-    background: #8cf5cf88;
+    background: #8cf5cf66;
+    pointer-events: none;
   }
+  #touch-steer-center-x {
+    left: 16%;
+    right: 16%;
+    top: 50%;
+    height: 1px;
+  }
+  #touch-steer-center-y {
+    top: 16%;
+    bottom: 16%;
+    left: 50%;
+    width: 1px;
+  }
+  .stick-cue {
+    position: absolute;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: .03em;
+    color: #d3d6e7b8;
+    pointer-events: none;
+    line-height: 1;
+  }
+  #touch-stick-up { top: 7px; left: 50%; transform: translateX(-50%); }
+  #touch-stick-down { bottom: 7px; left: 50%; transform: translateX(-50%); }
+  #touch-stick-left { left: 8px; top: 50%; transform: translateY(-50%); font-size: 13px; }
+  #touch-stick-right { right: 8px; top: 50%; transform: translateY(-50%); font-size: 13px; }
   #touch-steer-knob {
     position: absolute;
     top: 50%;
@@ -250,9 +290,10 @@
     gap: 8px;
     pointer-events: none;
   }
-  #touch-actions,
-  #touch-pedals {
+  #touch-actions {
     display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
     gap: 8px;
     pointer-events: auto;
   }
@@ -265,26 +306,6 @@
   #btn-sprint {
     min-width: 80px;
   }
-  #btn-brake {
-    min-width: 72px;
-    height: 62px;
-    border-color: #ff637c88;
-    color: #ffd1d9;
-  }
-  #btn-brake.active {
-    background: #4e2235ee;
-    border-color: #ff637c;
-  }
-  #btn-gas {
-    min-width: 84px;
-    height: 62px;
-    border-color: #72f5c699;
-    color: #c8ffee;
-  }
-  #btn-gas.active {
-    background: #1f4d46ee;
-    border-color: #72f5c6;
-  }
   body.touch #steer {
     bottom: max(14px, env(safe-area-inset-bottom));
     width: min(220px, calc(100vw - 380px));
@@ -294,25 +315,18 @@
     font-size: 13px;
     padding: 9px 13px;
   }
-  body.touch.demo #msg {
-    bottom: max(22px, env(safe-area-inset-bottom));
-  }
   @media (max-width: 559px) {
     body.touch #steer {
-      bottom: calc(136px + env(safe-area-inset-bottom));
+      bottom: calc(156px + env(safe-area-inset-bottom));
       width: min(230px, 66vw);
     }
     body.touch #msg {
-      bottom: calc(178px + env(safe-area-inset-bottom));
+      bottom: calc(198px + env(safe-area-inset-bottom));
     }
-    body.touch #touch-steer { width: 146px; height: 92px; }
-    body.touch #btn-brake { min-width: 66px; height: 58px; }
-    body.touch #btn-gas { min-width: 76px; height: 58px; }
+    body.touch #touch-steer { width: 128px; height: 128px; }
   }
   @media (max-height: 430px) {
-    body.touch #touch-steer { height: 84px; padding: 7px 10px 10px; }
-    body.touch #btn-brake,
-    body.touch #btn-gas { height: 52px; }
+    body.touch #touch-steer { width: 124px; height: 124px; padding: 8px; }
     body.touch .touch-btn { min-height: 36px; }
   }
   #arrest {
@@ -338,7 +352,23 @@
     12%, 74% { opacity: 1; background-color: transparent; }
     100% { opacity: 1; background-color: #05070d; }
   }
-  @media (prefers-reduced-motion: reduce) { #arrest { animation: none; } }
+  body.wasted #view {
+    filter: grayscale(1) contrast(1.3) brightness(0.6) sepia(1) hue-rotate(-52deg) saturate(3.2);
+  }
+  #arrest.wasted {
+    background: radial-gradient(ellipse, #5a000955 12%, #050000f0 100%);
+    animation: wasted-in 2.4s ease both;
+  }
+  #arrest.wasted strong {
+    color: #ff2438;
+    text-shadow: 0 0 28px #a80010, 0 5px 24px #000;
+  }
+  @keyframes wasted-in {
+    0% { opacity: 0; }
+    12%, 74% { opacity: 1; background-color: transparent; }
+    100% { opacity: 1; background-color: #050000; }
+  }
+  @media (prefers-reduced-motion: reduce) { #arrest, #arrest.wasted { animation: none; } }
 
   /* On a narrow screen there is no room beside the steering bar, and above
      it the help panel covered the character, so it moves to the top left,
@@ -356,11 +386,13 @@
       <div id="job"></div>
       <div id="stats"></div>
     </section>
-    <div id="touch-bar" class="touch-only" aria-label="Game controls">
-      <button id="btn-cam" type="button" class="touch-btn bar-btn">Satellite</button>
-      <button id="btn-sound" type="button" class="touch-btn bar-btn">Mute</button>
-      <button id="btn-pause" type="button" class="touch-btn bar-btn">Pause</button>
-      <button id="btn-restart" type="button" class="touch-btn bar-btn">Restart</button>
+    <div id="top-controls">
+      <button id="btn-tough" type="button" class="touch-btn bar-btn" hidden>Tough</button>
+      <div id="touch-bar" class="touch-only" aria-label="Game controls">
+        <button id="btn-sound" type="button" class="touch-btn bar-btn">Mute</button>
+        <button id="btn-pause" type="button" class="touch-btn bar-btn">Pause</button>
+        <button id="btn-restart" type="button" class="touch-btn bar-btn">Restart</button>
+      </div>
     </div>
   </header>
 
@@ -376,13 +408,15 @@
     <div id="steer-track"><div id="steer-straight"></div><div id="steer-dot"><div id="arrow"></div></div></div>
   </div>
 
-  <div id="touch-steer" class="touch-only" role="slider" aria-label="Steering" aria-valuemin="-100" aria-valuemax="100" aria-valuenow="0">
-    <span id="touch-steer-label">Turn</span>
+  <div id="touch-steer" class="touch-only" aria-label="Move and steer joystick">
     <div id="touch-steer-slot" aria-hidden="true">
-      <span>&lt;</span>
-      <div id="touch-steer-center"></div>
+      <div id="touch-steer-center-x"></div>
+      <div id="touch-steer-center-y"></div>
+      <span id="touch-stick-up" class="stick-cue">Walk</span>
+      <span id="touch-stick-down" class="stick-cue">Back</span>
+      <span id="touch-stick-left" class="stick-cue">&lt;</span>
+      <span id="touch-stick-right" class="stick-cue">&gt;</span>
       <div id="touch-steer-knob"></div>
-      <span>&gt;</span>
     </div>
   </div>
 
@@ -391,17 +425,18 @@
       <button id="btn-interact" type="button" class="touch-btn" hidden>Enter</button>
       <button id="btn-handbrake" type="button" class="touch-btn" hidden>Handbrake</button>
       <button id="btn-sprint" type="button" class="touch-btn">Sprint</button>
-    </div>
-    <div id="touch-pedals">
-      <button id="btn-brake" type="button" class="touch-btn">Back</button>
-      <button id="btn-gas" type="button" class="touch-btn">Walk</button>
+      <button id="btn-cam" type="button" class="touch-btn">Satellite</button>
     </div>
   </div>
 
   <div id="msg" class="panel" role="status" hidden></div>
+  <div id="demo-bar" class="panel" hidden>
+    <span id="demo-prompt"></span>
+    <button id="btn-play" type="button" class="touch-btn bar-btn">Play</button>
+  </div>
   <div id="error" class="panel" hidden></div>
   <div id="arrest" role="status" hidden>
-    <strong>BUSTED</strong>
+    <strong id="arrest-title">WASTED</strong>
     <span id="arrest-detail"></span>
   </div>
 
@@ -422,6 +457,8 @@ const BLOCK_STEP = 76;
 // about the area of the earlier 7 x 7 square.
 const GRID_COLS = 10;
 const GRID_ROWS = 5;
+const TRACK_COL_START = 8;
+const TRACK_START_X = TRACK_COL_START * BLOCK_STEP;
 const WORLD_END_X = BLOCK_STEP * GRID_COLS;
 const WORLD_END_Z = BLOCK_STEP * GRID_ROWS;
 const WORLD_PAD = 13;
@@ -437,10 +474,11 @@ const PARKED_CURB_OFFSET = WORLD_PAD - 1.4;
 const PARKED_CORNER_CLEARANCE = WORLD_PAD + 6 + 2.5;
 // The mint starter car parks at the east curb of the road at x = BLOCK_STEP.
 const STARTER_CAR = { x: BLOCK_STEP + PARKED_CURB_OFFSET, z: BLOCK_STEP - PARKED_CORNER_CLEARANCE, a: Math.PI };
-// The player starts on the west sidewalk, across the road from the starter car
-// and facing it (heading +x), so the first view shows the car to walk to. The
-// sidewalk line is 0.7 m inside the block edge, where pedestrians walk.
-const PLAYER_START = { x: BLOCK_STEP - WORLD_PAD - 0.7, z: STARTER_CAR.z, a: Math.PI / 2 };
+// The player starts on the west sidewalk, across the road and offset south of
+// the starter car while still facing east (+x), so the car is visible across
+// the street to the left (~16 deg off-axis) and the player must turn to reach it.
+const PLAYER_START_Z_OFFSET = 9;
+const PLAYER_START = { x: BLOCK_STEP - WORLD_PAD - 0.7, z: STARTER_CAR.z - PLAYER_START_Z_OFFSET, a: Math.PI / 2 };
 const WATER_Y = -2.4;
 // Coast profile, in meters out from the deck edge: the parapet and seawall
 // face end at COAST_WALL_OUT, the sand starts 1.5 m below the street and
@@ -459,6 +497,50 @@ function sandHeightAt(out) {
 }
 // The water line is where the sand slope meets the water surface.
 const WATER_LINE_OUT = COAST_WALL_OUT + (SAND_TOP_Y - WATER_Y) / (SAND_TOP_Y - SAND_END_Y) * (SAND_END_OUT - COAST_WALL_OUT);
+const SEAWALL_PARAPET_TOP_Y = 0.72;
+const PLAYER_HEIGHT = 1.76;
+const OCEAN_WALK_LIMIT_OUT = 2500;
+const CAMERA_MIN_WATER_CLEARANCE = 0.5;
+const ISLET_SAND_TOP_Y = WATER_Y - 0.2 + 1.35;
+const ISLET_GRASS_TOP_Y = WATER_Y + 1.0 + 1.1;
+const AUTO_JUMP_LOOKAHEAD = 1.2;
+const AUTO_JUMP_MIN_STEP = 0.5;
+const AUTO_JUMP_CLEARANCE = 0.75;
+const AUTO_JUMP_MIN_SPEED = 6.5;
+const UNDERWATER_AIR_SECONDS = 20;
+const ISLETS = [
+  // Each islet sits 10 to 30 m of water beyond the end of the island's sand.
+  [-75, -70, 42, 34],
+  [WORLD_END_X + 80, 120, 56, 40],
+  [160, WORLD_END_Z + 85, 64, 36],
+  [-75, WORLD_END_Z + 60, 48, 44],
+  [WORLD_END_X + 80, -70, 38, 52],
+];
+function isletHeightAt(x, z) {
+  for (let i = 0; i < ISLETS.length; i++) {
+    const [ix, iz, iw, id] = ISLETS[i];
+    if (Math.abs(x - ix) <= iw * 0.31 && Math.abs(z - iz) <= id * 0.31) {
+      return ISLET_GRASS_TOP_Y;
+    }
+    if (Math.abs(x - ix) <= iw * 0.5 && Math.abs(z - iz) <= id * 0.5) {
+      return ISLET_SAND_TOP_Y;
+    }
+  }
+  return null;
+}
+function coastDistanceOut(x, z) {
+  const outX = Math.max(0, -WORLD_PAD - x, x - (WORLD_END_X + WORLD_PAD));
+  const outZ = Math.max(0, -WORLD_PAD - z, z - (WORLD_END_Z + WORLD_PAD));
+  return Math.hypot(outX, outZ);
+}
+function groundHeightAt(x, z) {
+  const isletY = isletHeightAt(x, z);
+  if (isletY !== null) return isletY;
+  const out = coastDistanceOut(x, z);
+  if (out <= 0) return 0;
+  if (out <= COAST_WALL_OUT) return SEAWALL_PARAPET_TOP_Y;
+  return sandHeightAt(out);
+}
 const SKY_COLOR = [0.56, 0.77, 0.94];
 const SUN_DIR = [0.52, 0.34, -0.78];
 
@@ -508,6 +590,9 @@ function randomRoadPoint(fromPt, minDist) {
     const road = Math.floor(Math.random() * ((alongZ ? GRID_COLS : GRID_ROWS) + 1)) * BLOCK_STEP;
     const pos = 16 + Math.random() * ((alongZ ? WORLD_END_Z : WORLD_END_X) - 32);
     const pt = alongZ ? { x: road, z: pos } : { x: pos, z: road };
+    if (pt.x > TRACK_START_X && pt.x < WORLD_END_X && pt.z > WORLD_PAD && pt.z < WORLD_END_Z - WORLD_PAD) {
+      continue;
+    }
     const d = dist2D(pt, fromPt);
     if (d >= minDist) return pt;
     if (d > bestDist) {
@@ -869,6 +954,85 @@ const buildingGrid = Array.from({ length: GRID_COLS * GRID_ROWS }, () => []);
 
 const clouds = [];
 
+function buildPracticeTrack(mesh) {
+  const cx = (TRACK_START_X + WORLD_END_X) / 2;
+  const cz = WORLD_END_Z / 2;
+  const outerHalfX = 60;
+  const innerHalfX = 28;
+  const straightHalfZ = 108;
+  const curbWidth = 1.6;
+  const midRadius = (outerHalfX + innerHalfX) / 2;
+  const curveSteps = 16;
+
+  // Grass infield (center rectangle plus north and south semicircular ends)
+  addPlane(mesh, cx, cz, innerHalfX * 2, straightHalfZ * 2, PALETTE.grass, 0.04);
+  const grassRgb = PALETTE.grass;
+  for (const [endZ, startAngle] of [[cz + straightHalfZ, 0], [cz - straightHalfZ, Math.PI]]) {
+    for (let step = 0; step < curveSteps; step++) {
+      const a0 = startAngle + (step / curveSteps) * Math.PI;
+      const a1 = startAngle + ((step + 1) / curveSteps) * Math.PI;
+      pushTri(
+        mesh,
+        cx, 0.04, endZ,
+        cx + Math.cos(a1) * innerHalfX, 0.04, endZ + Math.sin(a1) * innerHalfX,
+        cx + Math.cos(a0) * innerHalfX, 0.04, endZ + Math.sin(a0) * innerHalfX,
+        grassRgb[0], grassRgb[1], grassRgb[2],
+      );
+    }
+  }
+
+  const pushArcRing = (endZ, startAngle, steps, rInner, rOuter, y, colorA, colorB) => {
+    for (let step = 0; step < steps; step++) {
+      const c = colorB && (step % 2 === 1) ? colorB : colorA;
+      if (!colorB && step % 2 === 1) continue;
+      const a0 = startAngle + (step / steps) * Math.PI;
+      const a1 = startAngle + ((step + 1) / steps) * Math.PI;
+      pushQuad(
+        mesh,
+        cx + Math.cos(a0) * rOuter, y, endZ + Math.sin(a0) * rOuter,
+        cx + Math.cos(a0) * rInner, y, endZ + Math.sin(a0) * rInner,
+        cx + Math.cos(a1) * rInner, y, endZ + Math.sin(a1) * rInner,
+        cx + Math.cos(a1) * rOuter, y, endZ + Math.sin(a1) * rOuter,
+        c[0], c[1], c[2],
+      );
+    }
+  };
+
+  // Alternating red/white rumble curbs along inner and outer edges
+  const curbSegs = 24;
+  const segLen = (straightHalfZ * 2) / curbSegs;
+  for (let i = 0; i < curbSegs; i++) {
+    const color = i % 2 === 0 ? PALETTE.sirenRedOn : PALETTE.white;
+    const z = cz - straightHalfZ + (i + 0.5) * segLen;
+    for (const edgeX of [cx - innerHalfX + curbWidth / 2, cx + innerHalfX - curbWidth / 2, cx - outerHalfX - curbWidth / 2, cx + outerHalfX + curbWidth / 2]) {
+      addPlane(mesh, edgeX, z, curbWidth, segLen, color, 0.05);
+    }
+  }
+  for (const [endZ, startAngle] of [[cz + straightHalfZ, 0], [cz - straightHalfZ, Math.PI]]) {
+    pushArcRing(endZ, startAngle, curveSteps, innerHalfX - curbWidth, innerHalfX, 0.05, PALETTE.sirenRedOn, PALETTE.white);
+    pushArcRing(endZ, startAngle, curveSteps, outerHalfX, outerHalfX + curbWidth, 0.05, PALETTE.sirenRedOn, PALETTE.white);
+    pushArcRing(endZ, startAngle, curveSteps, midRadius - 0.15, midRadius + 0.15, 0.035, PALETTE.white, null);
+  }
+
+  // Dashed center racing line on the two straightaways
+  for (let z = cz - straightHalfZ + 6; z <= cz + straightHalfZ - 6; z += 12) {
+    addPlane(mesh, cx - midRadius, z, 0.3, 5, PALETTE.white, 0.035);
+    addPlane(mesh, cx + midRadius, z, 0.3, 5, PALETTE.white, 0.035);
+  }
+
+  // Checkered start/finish strip across the west straightaway
+  const stripStart = cx - outerHalfX + curbWidth;
+  const stripEnd = cx - innerHalfX - curbWidth;
+  const checkCols = 12;
+  const checkSize = (stripEnd - stripStart) / checkCols;
+  for (let row = 0; row < 2; row++) {
+    for (let col = 0; col < checkCols; col++) {
+      const color = (row + col) % 2 === 0 ? PALETTE.white : PALETTE.dark;
+      addPlane(mesh, stripStart + (col + 0.5) * checkSize, cz + (row - 0.5) * checkSize, checkSize, checkSize, color, 0.045);
+    }
+  }
+}
+
 function buildIslandMesh() {
   const mesh = createMeshBuilder(160000);
   const halfX = WORLD_END_X / 2;
@@ -1000,15 +1164,7 @@ function buildIslandMesh() {
   }
 
   // Small offshore sandy islets for horizon depth
-  const islets = [
-    // Each islet sits 10 to 30 m of water beyond the end of the island's sand.
-    [-75, -70, 42, 34],
-    [WORLD_END_X + 80, 120, 56, 40],
-    [160, WORLD_END_Z + 85, 64, 36],
-    [-75, WORLD_END_Z + 60, 48, 44],
-    [WORLD_END_X + 80, -70, 38, 52],
-  ];
-  for (const [ix, iz, iw, id] of islets) {
+  for (const [ix, iz, iw, id] of ISLETS) {
     addPlane(mesh, ix, iz, iw + 28, id + 28, PALETTE.oceanShallow, WATER_Y);
     addBox(mesh, ix, WATER_Y - 0.2, iz, iw, 1.35, id, PALETTE.sand);
     addBox(mesh, ix, WATER_Y + 1.0, iz, iw * 0.62, 1.1, id * 0.62, PALETTE.grass);
@@ -1019,6 +1175,7 @@ function buildIslandMesh() {
 
   // Road dashes & crosswalks: roads along z (fixed x), then roads along x (fixed z)
   for (let i = 0; i <= GRID_COLS; i++) {
+    if (i > TRACK_COL_START && i < GRID_COLS) continue;
     for (let j = 0; j < GRID_ROWS; j++) {
       const road = i * BLOCK_STEP;
       const seg = j * BLOCK_STEP;
@@ -1032,6 +1189,7 @@ function buildIslandMesh() {
   }
   for (let i = 0; i <= GRID_ROWS; i++) {
     for (let j = 0; j < GRID_COLS; j++) {
+      if (i > 0 && i < GRID_ROWS && j >= TRACK_COL_START) continue;
       const road = i * BLOCK_STEP;
       const seg = j * BLOCK_STEP;
       for (let d = 15; d < 66; d += 8) addPlane(mesh, seg + d, road, 3.8, 0.17, PALETTE.yellow);
@@ -1045,8 +1203,11 @@ function buildIslandMesh() {
 
   // City blocks (parks & buildings)
   const blockWidth = BLOCK_STEP - 2 * WORLD_PAD;
+  // Half the wall-to-wall width of a narrow alley (1.56 m total).
+  const NARROW_ALLEY_HALF_WIDTH = 0.78;
   for (let row = 0; row < GRID_ROWS; row++) {
     for (let col = 0; col < GRID_COLS; col++) {
+      if (col >= TRACK_COL_START) continue;
       const cx = col * BLOCK_STEP + BLOCK_STEP / 2;
       const cz = row * BLOCK_STEP + BLOCK_STEP / 2;
       const isPark = (col * 3 + row * 2) % 8 === 4;
@@ -1073,10 +1234,9 @@ function buildIslandMesh() {
           for (const dz of [-11.5, 11.5]) {
             if (rand() < 0.12) continue;
             const w = 14 + rand() * 6;
-            // Half of the sedan's 2.08 m body width, measured wall to wall.
-            const bx = cx + (narrowAlley ? Math.sign(dx) * (w / 2 + 0.52) : dx);
+            const bx = cx + (narrowAlley ? Math.sign(dx) * (w / 2 + NARROW_ALLEY_HALF_WIDTH) : dx);
             const d = 14 + rand() * 6;
-            const bz = cz + (narrowAlley ? Math.sign(dz) * (d / 2 + 0.52) : dz);
+            const bz = cz + (narrowAlley ? Math.sign(dz) * (d / 2 + NARROW_ALLEY_HALF_WIDTH) : dz);
             const h = 5 + rand() * 10 + (isDowntown ? rand() * 18 : rand() * 5);
             const wallColor = pick(PALETTE.buildings);
 
@@ -1112,6 +1272,8 @@ function buildIslandMesh() {
       }
     }
   }
+
+  buildPracticeTrack(mesh);
 
   // Drifting sky clouds
   clouds.length = 0;
@@ -1293,6 +1455,34 @@ function makePoliceRadioTune() {
 // Procedural Web Audio Engine
 // ============================================================================
 
+const FAMILY_GEARBOX = {
+  upshift: [0.34, 0.68],
+  downshift: [0.27, 0.58],
+  ratios: [1 / 0.34, 1 / 0.68, 1.0],
+};
+const SLICK_GEARBOX = {
+  upshift: [0.18, 0.34, 0.50, 0.67, 0.84],
+  downshift: [0.13, 0.28, 0.43, 0.60, 0.77],
+  ratios: [1 / 0.18, 1 / 0.34, 1 / 0.50, 1 / 0.67, 1 / 0.84, 1.0],
+};
+const ENGINE_SHIFT_DIP_SECONDS = 0.11;
+
+function selectEngineGear(speedShare, reversing, currentGear, gearbox) {
+  if (reversing) return 0;
+  let gear = Math.min(currentGear, gearbox.upshift.length);
+  while (gear < gearbox.upshift.length && speedShare >= gearbox.upshift[gear]) {
+    gear++;
+  }
+  while (gear > 0 && speedShare <= gearbox.downshift[gear - 1]) {
+    gear--;
+  }
+  return gear;
+}
+
+function engineRpmForGear(speedShare, gear, gearbox) {
+  return clamp(speedShare * gearbox.ratios[gear], 0, 1);
+}
+
 const sound = {
   ctx: null,
   master: null,
@@ -1307,6 +1497,8 @@ const sound = {
   radioCar: null,
   radioStep: 0,
   radioNextTime: 0,
+  gear: 0,
+  shiftDipUntil: 0,
 
   activate() {
     try {
@@ -1361,6 +1553,7 @@ const sound = {
   toggleMute() {
     this.muted = !this.muted;
     $('sound-state').textContent = this.muted ? 'unmute' : 'mute';
+    recordMuteToggle();
     if (!this.muted) this.activate();
     this.update();
   },
@@ -1567,15 +1760,28 @@ const sound = {
         : makeRadioTune();
       this.radioStep = 0;
       this.radioNextTime = 0;
+      this.gear = 0;
+      this.shiftDipUntil = 0;
     }
     ramp(this.musicBus.gain, active && this.radio ? RADIO_VOLUME : 0);
     if (active && this.radio) this.scheduleRadio(t);
 
     const speed = game.car ? Math.abs(game.car.v) : 0;
     const throttle = keys.has('w') || keys.has('arrowup') || (driveMouse.buttons & 1) !== 0 || touchInput.gas;
-    ramp(this.engine.osc.frequency, 43 + speed * 2.35 + (throttle ? 12 : 0));
-    ramp(this.engine.filter.frequency, 180 + speed * 17 + (throttle ? 140 : 0));
-    ramp(this.engine.gain.gain, active && runningCar ? 0.11 + speed * 0.002 : 0);
+    const gearbox = runningCar && runningCar.slick ? SLICK_GEARBOX : FAMILY_GEARBOX;
+    const topSpeed = runningCar ? (runningCar.slick ? SLICK_CAR_ENGINE.topSpeed : FAMILY_CAR_ENGINE.topSpeed) : FAMILY_CAR_ENGINE.topSpeed;
+    const speedShare = clamp(speed / topSpeed, 0, 1);
+    const reversing = Boolean(runningCar && runningCar.v < -0.5);
+    const nextGear = runningCar ? selectEngineGear(speedShare, reversing, this.gear, gearbox) : 0;
+    if (nextGear > this.gear) {
+      this.shiftDipUntil = t + ENGINE_SHIFT_DIP_SECONDS;
+    }
+    this.gear = nextGear;
+    const rpm = runningCar ? engineRpmForGear(speedShare, this.gear, gearbox) : 0;
+    const shifting = t < this.shiftDipUntil;
+    ramp(this.engine.osc.frequency, 43 + rpm * 135 + (throttle && !shifting ? 12 : 0));
+    ramp(this.engine.filter.frequency, 180 + rpm * 950 + (throttle && !shifting ? 140 : 0));
+    ramp(this.engine.gain.gain, active && runningCar ? (0.11 + rpm * 0.10) * (shifting ? 0.62 : 1) : 0);
 
     const actor = getActor();
     let nearestCop = game.car && game.policeFleet.includes(game.car) ? 0 : Infinity;
@@ -1607,12 +1813,26 @@ function clearDriveMouse() {
 const mouseSteer = () => driveMouse.steerActive ? driveMouse.steer : 0;
 const STEER_KEYS = new Set(['a', 'd', 'arrowleft', 'arrowright']);
 
-const TOUCH_STEER_HALF_SPAN_FRACTION = 0.42;
 const TOUCH_STEER_DEADZONE = 0.08;
+const TOUCH_THROTTLE_DEADZONE = 0.16;
 const TOUCH_STEER_KNOB_PADDING_PX = 23;
-const TOUCH_CAMERA_ORBIT_SCALE = 0.008;
+const CAMERA_ORBIT_SCALE = 0.008;
+const IDLE_DEMO_SECONDS = 60;
+const queryParams = new URLSearchParams(window.location.search);
+const idleDemoParam = queryParams.get('idleDemoSeconds');
+const idleDemoSeconds = idleDemoParam === null ? IDLE_DEMO_SECONDS : Number(idleDemoParam);
+if (!Number.isFinite(idleDemoSeconds) || idleDemoSeconds <= 0) {
+  throw new Error(`Invalid idleDemoSeconds query parameter: ${idleDemoParam}`);
+}
+const underwaterParam = queryParams.get('underwaterSeconds');
+const underwaterSeconds = underwaterParam === null ? UNDERWATER_AIR_SECONDS : Number(underwaterParam);
+if (!Number.isFinite(underwaterSeconds) || underwaterSeconds <= 0) {
+  throw new Error(`Invalid underwaterSeconds query parameter: ${underwaterParam}`);
+}
 const touchInput = {
   enabled: false,
+  stickX: 0,
+  stickY: 0,
   steer: 0,
   steerPointerId: null,
   gas: false,
@@ -1620,7 +1840,7 @@ const touchInput = {
   handbrake: false,
   sprint: false,
 };
-const touchCamera = { pointerId: null, lastX: 0 };
+const cameraDrag = { pointerId: null, pointerType: null, lastX: 0 };
 const touchHoldReleaseByKey = {};
 
 function enableTouchUi() {
@@ -1632,20 +1852,28 @@ function enableTouchUi() {
 function updateTouchSteerVisual() {
   const steerEl = hudEls.touchSteer;
   const slotWidth = hudEls.touchSteerSlot.clientWidth;
-  const maxTravel = Math.max(0, slotWidth / 2 - TOUCH_STEER_KNOB_PADDING_PX);
-  hudEls.touchSteerKnob.style.transform = `translateX(${touchInput.steer * maxTravel}px)`;
+  const slotHeight = hudEls.touchSteerSlot.clientHeight;
+  const maxTravel = Math.max(0, Math.min(slotWidth, slotHeight) / 2 - TOUCH_STEER_KNOB_PADDING_PX);
+  hudEls.touchSteerKnob.style.transform = `translate(${touchInput.stickX * maxTravel}px, ${touchInput.stickY * maxTravel}px)`;
   steerEl.classList.toggle('active', touchInput.steerPointerId !== null);
-  steerEl.setAttribute('aria-valuenow', String(Math.round(touchInput.steer * 100)));
+}
+
+function endCameraDrag() {
+  cameraDrag.pointerId = null;
+  cameraDrag.pointerType = null;
+  game.camDragging = false;
+  viewCanvas.classList.remove('dragging');
 }
 
 function clearTouchInput() {
+  touchInput.stickX = 0;
+  touchInput.stickY = 0;
   touchInput.steer = 0;
   touchInput.steerPointerId = null;
   touchInput.gas = false;
   touchInput.brake = false;
   touchInput.handbrake = false;
   touchInput.sprint = false;
-  touchCamera.pointerId = null;
   for (const releaseHandler of Object.values(touchHoldReleaseByKey)) releaseHandler();
   updateTouchSteerVisual();
 }
@@ -1654,7 +1882,7 @@ function clearAllInput() {
   keys.clear();
   clearDriveMouse();
   clearTouchInput();
-  game.camDragging = false;
+  endCameraDrag();
   game.interactQueued = false;
 }
 
@@ -1666,13 +1894,16 @@ function syncMouseActor() {
   }
 }
 
+const CULL_FALLBACK_DIST = 360;
+const CLOUD_FALLBACK_DIST = 760;
+
 const perf = {
   fps: 60,
   displayFps: 60,
   frames: 0,
   sampleTime: 0,
-  cullDist: 190,
-  cloudDist: 650,
+  cullDist: Infinity,
+  cloudDist: Infinity,
   dprCap: 1.5,
 
   tick(rawDt) {
@@ -1689,14 +1920,20 @@ const perf = {
 
     if (game.paused || document.hidden) return;
     if (this.fps < 30) {
-      this.cullDist = Math.max(70, this.cullDist - 22);
-      this.cloudDist = Math.max(240, this.cloudDist - 65);
+      this.cullDist = Number.isFinite(this.cullDist) ? Math.max(70, this.cullDist - 22) : CULL_FALLBACK_DIST;
+      this.cloudDist = Number.isFinite(this.cloudDist) ? Math.max(240, this.cloudDist - 65) : CLOUD_FALLBACK_DIST;
       if (this.cullDist <= 115) {
         this.dprCap = Math.max(0.75, +(this.dprCap - 0.15).toFixed(2));
       }
     } else if (this.fps > 38) {
-      this.cullDist = Math.min(360, this.cullDist + 16);
-      this.cloudDist = Math.min(760, this.cloudDist + 45);
+      if (Number.isFinite(this.cullDist)) {
+        this.cullDist += 16;
+        if (this.cullDist >= CULL_FALLBACK_DIST) this.cullDist = Infinity;
+      }
+      if (Number.isFinite(this.cloudDist)) {
+        this.cloudDist += 45;
+        if (this.cloudDist >= CLOUD_FALLBACK_DIST) this.cloudDist = Infinity;
+      }
       if (this.cullDist >= 220) {
         this.dprCap = Math.min(1.75, +(this.dprCap + 0.1).toFixed(2));
       }
@@ -1709,30 +1946,35 @@ const hudEls = {
   job: $('job'),
   stats: $('stats'),
   msg: $('msg'),
+  demoBar: $('demo-bar'),
+  demoPrompt: $('demo-prompt'),
+  btnPlay: $('btn-play'),
   steer: $('steer'),
   steerTrack: $('steer-track'),
   steerDot: $('steer-dot'),
   touchBar: $('touch-bar'),
+  btnTough: $('btn-tough'),
   btnCam: $('btn-cam'),
   btnSound: $('btn-sound'),
   btnPause: $('btn-pause'),
   btnRestart: $('btn-restart'),
   touchSteer: $('touch-steer'),
-  touchSteerLabel: $('touch-steer-label'),
   touchSteerSlot: $('touch-steer-slot'),
+  touchStickUp: $('touch-stick-up'),
+  touchStickDown: $('touch-stick-down'),
   touchSteerKnob: $('touch-steer-knob'),
   touchRight: $('touch-right'),
-  touchPedals: $('touch-pedals'),
   btnInteract: $('btn-interact'),
   btnHandbrake: $('btn-handbrake'),
   btnSprint: $('btn-sprint'),
-  btnBrake: $('btn-brake'),
-  btnGas: $('btn-gas'),
 };
 const hudCache = {
   job: '',
   stats: '',
   msg: null,
+  demoHidden: null,
+  demoPrompt: '',
+  toughHidden: null,
   steerWheel: null,
   steerTrackWidth: -1,
   camLabel: '',
@@ -1742,11 +1984,9 @@ const hudCache = {
   pauseHidden: null,
   restartHidden: null,
   steerHidden: null,
-  steerLabel: '',
+  stickUpLabel: '',
+  stickDownLabel: '',
   rightHidden: null,
-  pedalsHidden: null,
-  gasLabel: '',
-  brakeLabel: '',
   handbrakeHidden: null,
   sprintHidden: null,
   interactLabel: '',
@@ -1769,6 +2009,8 @@ const game = {
   copCooldown: 0,
   crashCooldown: 0,
   time: 0,
+  idleTime: 0,
+  submergedTime: 0,
   note: '',
   noteUntil: 0,
   paused: false,
@@ -1804,6 +2046,8 @@ function addHeat() {
 
 function resetGame() {
   arrest = null;
+  document.body.classList.remove('wasted');
+  $('arrest').classList.remove('wasted');
   $('arrest').hidden = true;
   rngSeed = 12345;
   game.player = { x: PLAYER_START.x, z: PLAYER_START.z, a: PLAYER_START.a, stride: 0, moving: false };
@@ -1814,16 +2058,18 @@ function resetGame() {
   ];
 
   for (let i = 0; i < 28; i++) {
-    const x = (i % GRID_COLS) * BLOCK_STEP + PARKED_CORNER_CLEARANCE + rand() * (BLOCK_STEP - 2 * PARKED_CORNER_CLEARANCE);
-    const z = (1 + Math.floor(i / GRID_COLS) % (GRID_ROWS - 1)) * BLOCK_STEP - PARKED_CURB_OFFSET;
+    const x = (i % TRACK_COL_START) * BLOCK_STEP + PARKED_CORNER_CLEARANCE + rand() * (BLOCK_STEP - 2 * PARKED_CORNER_CLEARANCE);
+    const z = (1 + Math.floor(i / TRACK_COL_START) % (GRID_ROWS - 1)) * BLOCK_STEP - PARKED_CURB_OFFSET;
     game.cars.push(makeCar(x, z, -Math.PI / 2, pick(PALETTE.vehicles), 'parked'));
   }
 
   for (let i = 0; i < 54; i++) {
     const heading = pick([0, Math.PI / 2, Math.PI, -Math.PI / 2]);
     const vertical = Math.abs(Math.cos(heading)) > 0.5;
-    const road = Math.floor(rand() * ((vertical ? GRID_COLS : GRID_ROWS) + 1)) * BLOCK_STEP;
-    const pos = rand() * (vertical ? WORLD_END_Z : WORLD_END_X);
+    let road = Math.floor(rand() * ((vertical ? GRID_COLS : GRID_ROWS) + 1)) * BLOCK_STEP;
+    if (vertical && road > TRACK_START_X && road < WORLD_END_X) road = TRACK_START_X;
+    const maxPos = !vertical && road > 0 && road < WORLD_END_Z ? TRACK_START_X : (vertical ? WORLD_END_Z : WORLD_END_X);
+    const pos = rand() * maxPos;
     const x = vertical ? road - Math.cos(heading) * 3.4 : pos;
     const z = vertical ? pos : road + Math.sin(heading) * 3.4;
     const car = makeCar(x, z, heading, pick(PALETTE.vehicles), 'traffic');
@@ -1848,8 +2094,8 @@ function resetGame() {
   game.peds = Array.from({ length: 42 }, () => {
     const horizontal = rand() < 0.5;
     // A horizontal walker moves along x on a lane at fixed z, and the reverse.
-    const laneCount = horizontal ? GRID_ROWS : GRID_COLS;
-    const walkCount = horizontal ? GRID_COLS : GRID_ROWS;
+    const laneCount = horizontal ? GRID_ROWS : TRACK_COL_START;
+    const walkCount = horizontal ? TRACK_COL_START : GRID_ROWS;
     const lane = (1 + Math.floor(rand() * (laneCount - 1))) * BLOCK_STEP + pick([-13.7, 13.7]);
     const lo = Math.floor(rand() * walkCount) * BLOCK_STEP + 16;
     const hi = lo + BLOCK_STEP - 32;
@@ -1869,7 +2115,7 @@ function resetGame() {
   });
 
   game.cops = [];
-  game.policeFleet = [[1,1],[4,1],[7,1],[3,3],[6,3],[9,3],[1,4],[7,4]].map(([x,z]) =>
+  game.policeFleet = [[1,1],[4,1],[7,1],[3,3],[6,3],[7,3],[1,4],[7,4]].map(([x,z]) =>
     makeCar(x * BLOCK_STEP + 28, z * BLOCK_STEP - PARKED_CURB_OFFSET, -Math.PI / 2, PALETTE.white, 'cop'));
   game.cars.push(...game.policeFleet);
   game.mission = generateMission(game.player);
@@ -1881,6 +2127,8 @@ function resetGame() {
   game.copCooldown = 0;
   game.crashCooldown = 0;
   game.time = 0;
+  game.idleTime = 0;
+  game.submergedTime = 0;
   game.paused = false;
   game.interactQueued = false;
   game.camYaw = PLAYER_START.a;
@@ -1896,11 +2144,7 @@ function resetGame() {
 }
 
 // O(1) spatial-grid building collision check
-function isSolid(x, z, radius) {
-  if (x < -WORLD_PAD + radius || z < -WORLD_PAD + radius ||
-      x > WORLD_END_X + WORLD_PAD - radius || z > WORLD_END_Z + WORLD_PAD - radius) {
-    return true;
-  }
+function isBuildingSolid(x, z, radius) {
   const col = Math.floor(x / BLOCK_STEP);
   const row = Math.floor(z / BLOCK_STEP);
   if (col < 0 || col >= GRID_COLS || row < 0 || row >= GRID_ROWS) return false;
@@ -1914,6 +2158,21 @@ function isSolid(x, z, radius) {
     }
   }
   return false;
+}
+
+function isSolid(x, z, radius) {
+  if (x < -WORLD_PAD + radius || z < -WORLD_PAD + radius ||
+      x > WORLD_END_X + WORLD_PAD - radius || z > WORLD_END_Z + WORLD_PAD - radius) {
+    return true;
+  }
+  return isBuildingSolid(x, z, radius);
+}
+
+function isPlayerSolid(x, z, radius) {
+  if (coastDistanceOut(x, z) > OCEAN_WALK_LIMIT_OUT - radius) {
+    return true;
+  }
+  return isBuildingSolid(x, z, radius);
 }
 
 function isCameraBlocked(x, y, z) {
@@ -1980,6 +2239,7 @@ function findNearbyCar() {
 }
 
 const WRECK_IMPACT = 15; // m/s of impact speed
+const WASTED_IMPACT = 30; // m/s of impact speed (4x wreck kinetic energy)
 
 // Cheat codes, typed as words during play. They stay on across restarts.
 // "tough" toggles noCrash: the player's car bounces off any impact instead of
@@ -1987,6 +2247,45 @@ const WRECK_IMPACT = 15; // m/s of impact speed
 // C R M), so typing it does not restart the game or switch the camera.
 const cheats = { noCrash: false };
 const CHEAT_NO_CRASH = 'tough';
+const TOUGH_MUTE_TOGGLE_COUNT = 4;
+const TOUGH_MUTE_WINDOW_MS = 2000;
+const muteToggleTimes = [];
+function putPlayerInFastCar() {
+  if (game.demo || arrest) return;
+  if (game.car) {
+    game.car.slick = true;
+    if (game.car.kind === 'wreck') {
+      game.car.kind = 'player';
+      game.car.color = PALETTE.mint;
+    }
+    return;
+  }
+  const p = game.player;
+  const spot = isSolid(p.x, p.z, 1.34) ? snapToStreet(p) : { x: p.x, z: p.z };
+  const car = makeCar(spot.x, spot.z, p.a, PALETTE.mint, 'player', true);
+  game.cars.push(car);
+  game.car = car;
+  game.camYaw = car.a;
+  game.camOrbit = 0;
+  game.camEye = null;
+  sound.door(true);
+}
+function recordMuteToggle() {
+  const now = performance.now();
+  muteToggleTimes.push(now);
+  while (muteToggleTimes.length > TOUGH_MUTE_TOGGLE_COUNT) {
+    muteToggleTimes.shift();
+  }
+  if (muteToggleTimes.length === TOUGH_MUTE_TOGGLE_COUNT &&
+      now - muteToggleTimes[0] <= TOUGH_MUTE_WINDOW_MS) {
+    muteToggleTimes.length = 0;
+    if (!cheats.noCrash) {
+      cheats.noCrash = true;
+      putPlayerInFastCar();
+      say('Cheat: Tough on', 3);
+    }
+  }
+}
 let cheatTyped = '';
 window.addEventListener('keydown', e => {
   if (e.repeat || e.key.length !== 1) return;
@@ -1994,13 +2293,14 @@ window.addEventListener('keydown', e => {
   if (cheatTyped === CHEAT_NO_CRASH) {
     cheats.noCrash = !cheats.noCrash;
     cheatTyped = '';
+    if (cheats.noCrash) putPlayerInFastCar();
     say(`Cheat: no crash ${cheats.noCrash ? 'on' : 'off'}`, 3);
   }
 });
 
 // Demo mode: on load, a scripted run plays and repeats until the player
-// presses a key or clicks. The run is one straight, the south shore road,
-// because the lead car's slow turns at the shore corners were painful to
+// clicks Play or presses a non-M key. The run is one straight, the south shore
+// road, because the lead car's slow turns at the shore corners were painful to
 // watch. The mint car, made a slick car, and two police cars appear together
 // in the island's southwest corner, sweeping from the west shore road onto
 // the south shore road as fast as a police car can take that turn. The car
@@ -2010,8 +2310,8 @@ window.addEventListener('keydown', e => {
 // The run is the same every time: resetGame builds the world from a fixed
 // seed, the route is fixed, and traffic stands still off the route, because
 // random routes through moving traffic crashed into cars and got stuck.
-const DEMO_PROMPT = 'Demo · M for music · any other key or click to play';
-const DEMO_TOUCH_PROMPT = 'Demo · Tap screen to play';
+const DEMO_PROMPT = 'Demo · Drag to look · M for music';
+const DEMO_TOUCH_PROMPT = 'Demo · Drag to look';
 // Camera schedule: chase camera, then satellite, then the roadside camera.
 const DEMO_SATELLITE_FROM = 5.5;
 const DEMO_ROADSIDE_FROM = 8;
@@ -2081,9 +2381,9 @@ const DEMO_CHASE_ORBIT = 150 * Math.PI / 180;
 // The demo car's recorded path; the length of the joining police car's side
 // road lane north of its turn; per police car its phase ('joining' or
 // 'chasing'), its speed, its distance along the side-road path (s) or behind
-// the car along the car's path (behind); and the vehicles that have passed
-// the roadside camera.
-const demo = { trail: [], joinStraight: 0, police: [], passed: new Set() };
+// the car along the car's path (behind); the vehicles that have passed
+// the roadside camera; and whether the user took manual camera control.
+const demo = { trail: [], joinStraight: 0, police: [], passed: new Set(), userCamera: false };
 
 // The speed at which a police car's tire grip just holds a DEMO_CORNER_RADIUS
 // turn. A function, because TIRE_GRIP_G is declared further down the script.
@@ -2137,7 +2437,7 @@ function demoSlickTime(distance) {
 
 // The fixed roadside camera position, during the last shot of the demo only.
 function demoRoadsideEye() {
-  return game.demo && game.time >= DEMO_ROADSIDE_FROM ? DEMO_ROADSIDE_EYE : null;
+  return game.demo && !demo.userCamera && game.time >= DEMO_ROADSIDE_FROM ? DEMO_ROADSIDE_EYE : null;
 }
 
 // True once the car and every police car have passed the roadside camera,
@@ -2203,8 +2503,9 @@ function startDemo() {
     : { phase: 'chasing', s: 0, behind: spec.behind, v: demoCornerSpeed() });
   updateDemoPolice(0);
   demo.passed = new Set();
+  demo.userCamera = false;
   game.camSatellite = false;
-  game.camOrbit = 0;
+  game.camOrbit = DEMO_CHASE_ORBIT;
   game.camYaw = car.a;
   game.camEye = null;
 }
@@ -2213,7 +2514,20 @@ function exitDemo() {
   game.demo = false;
   document.body.classList.remove('demo');
   resetGame();
+  if (cheats.noCrash) putPlayerInFastCar();
   if (!sound.muted) sound.activate();
+}
+
+function notePlayerActivity() {
+  game.idleTime = 0;
+}
+
+function returnToDemo() {
+  if (document.pointerLockElement === viewCanvas) {
+    try { document.exitPointerLock?.(); } catch (_) {}
+  }
+  resetGame();
+  startDemo();
 }
 
 // The police drive along the demo car's recorded path as fast as a police
@@ -2360,8 +2674,8 @@ function demoDrive(car) {
   if (satellite !== game.camSatellite) {
     game.camSatellite = satellite;
     game.camEye = null;
-    // The satellite view looks from behind; without this it would swing round from the chase angle.
-    game.camOrbit = 0;
+    // The satellite view looks from behind unless the user took camera orbit control.
+    if (!demo.userCamera) game.camOrbit = 0;
   }
   const allowedSpeed = Math.sqrt(2 * DEMO_PLANNED_DECEL * Math.max(0, DEMO_END.x - car.x));
   // Positive steering turns the heading toward smaller angles, so steer against the error.
@@ -2373,11 +2687,11 @@ function demoDrive(car) {
   };
 }
 
-// Any key or click ends the demo, except M. The key is swallowed, so it does
+// Any key other than M ends the demo. The key is swallowed, so it does
 // not also act in the new game, for example R restarting it again.
 // M turns sound on and keeps the demo running, because browsers allow sound
-// only after a key press or click, and any other one ends the demo. Pressed
-// again, M toggles mute as in the game.
+// only after a key press or click, and Play or another key ends the demo.
+// Pressed again, M toggles mute as in the game.
 window.addEventListener('keydown', e => {
   if (!game.demo) return;
   e.preventDefault();
@@ -2391,15 +2705,12 @@ window.addEventListener('keydown', e => {
   if (soundRunning || sound.muted) sound.toggleMute();
   else sound.activate();
 });
-// Direct listener on the canvas because mobile Safari does not always bubble
-// click events from non-interactive elements to window.
-viewCanvas.addEventListener('click', () => {
-  if (game.demo) exitDemo();
+hudEls.btnPlay.addEventListener('pointerdown', event => {
+  if (event.pointerType === 'touch') enableTouchUi();
+  event.stopPropagation();
 });
-window.addEventListener('click', event => {
-  if (!game.demo) return;
-  if (event.target instanceof Element && event.target.closest('button')) return;
-  exitDemo();
+hudEls.btnPlay.addEventListener('click', () => {
+  if (game.demo) exitDemo();
 });
 
 function removeFromPursuit(car) {
@@ -2416,9 +2727,13 @@ function markWreck(car) {
   car.color = shade(car.color, 0.35);
 }
 
-function wreckPlayerCar() {
+function wreckPlayerCar(impactSpeed) {
   const car = game.car;
   markWreck(car);
+  if (impactSpeed >= WASTED_IMPACT) {
+    beginArrest();
+    return;
+  }
   // The player stays in the wreck and gets out with E, as from any car;
   // moving the player out at once made the crash look like a jump.
   say(touchInput.enabled ? 'Car totaled. Tap Exit to get out.' : 'Car totaled. Press E to get out.', 5);
@@ -2520,8 +2835,36 @@ function launchPerson(person, car, impact, side) {
   person.moving = false;
 }
 
+function startAutoJump(person, startY, targetY, speed) {
+  const jumpSpeed = Math.max(speed, AUTO_JUMP_MIN_SPEED);
+  const vy = Math.sqrt(2 * GRAVITY * (targetY - startY + AUTO_JUMP_CLEARANCE));
+  person.air = {
+    jump: true,
+    y: 0,
+    worldY: startY,
+    vx: Math.sin(person.a) * jumpSpeed,
+    vz: Math.cos(person.a) * jumpSpeed,
+    vy,
+    spin: 0,
+  };
+  person.moving = false;
+}
+
 function advanceAir(person, dt) {
   const air = person.air;
+  if (air.jump) {
+    if (!isPlayerSolid(person.x + air.vx * dt, person.z, 0.48)) person.x += air.vx * dt;
+    if (!isPlayerSolid(person.x, person.z + air.vz * dt, 0.48)) person.z += air.vz * dt;
+    air.vy -= GRAVITY * dt;
+    air.worldY += air.vy * dt;
+    const floorY = groundHeightAt(person.x, person.z);
+    air.y = Math.max(0, air.worldY - floorY);
+    if (air.vy <= 0 && air.worldY <= floorY) {
+      person.air = null;
+      return true;
+    }
+    return false;
+  }
   moveWithCollision(person, air.vx * dt, air.vz * dt, 0.4);
   person.a += air.spin * dt;
   air.vy -= GRAVITY * dt;
@@ -2551,8 +2894,9 @@ function peopleBlockCar(car, x, z, heading = car.a) {
 }
 
 function movePerson(person, dx, dz, radius) {
+  const solidCheck = person === game.player ? isPlayerSolid : isSolid;
   const blocked = (x, z) => {
-    if (isSolid(x, z, radius)) return true;
+    if (solidCheck(x, z, radius)) return true;
     const touches = other => {
       if (other === person || other.air) return false;
       const next = Math.hypot(x - other.x, z - other.z);
@@ -2628,7 +2972,10 @@ function beginArrest() {
   if (game.car) game.car.v = 0;
   game.camDragging = false;
   clearArrestInput();
+  $('arrest-title').textContent = 'WASTED';
   $('arrest-detail').textContent = fine ? `−$${fine} · Returning to the garage` : 'Returning to the garage';
+  document.body.classList.add('wasted');
+  $('arrest').classList.add('wasted');
   $('arrest').hidden = false;
   sound.cue('arrest');
 }
@@ -2639,7 +2986,7 @@ function clearArrestInput() {
 
 function finishArrest() {
   if (game.car) {
-    game.car.kind = 'parked';
+    if (game.car.kind !== 'wreck') game.car.kind = 'parked';
     game.car.v = 0;
     game.car = null;
   }
@@ -2648,13 +2995,16 @@ function finishArrest() {
   game.camOrbit = 0;
   game.camEye = null;
   game.heat = game.copCooldown = 0;
+  game.submergedTime = 0;
   endPursuit();
   game.stage = -1;
   game.cash -= arrest.fine;
   arrest = null;
+  document.body.classList.remove('wasted');
+  $('arrest').classList.remove('wasted');
   $('arrest').hidden = true;
   clearArrestInput();
-  say('Busted. Back at the garage.');
+  say('Wasted. Back at the garage.');
 }
 
 function update(dt) {
@@ -2755,6 +3105,7 @@ function updatePlayer(dt) {
 
   // Player or driven car
   if (game.car) {
+    game.submergedTime = 0;
     const car = game.car;
     // In demo mode an autopilot drives instead of the player's input.
     const autopilot = game.demo ? demoDrive(car) : null;
@@ -2834,10 +3185,11 @@ function updatePlayer(dt) {
     } else if (moveWithCollision(car, dx, dz, 1.34)) {
       const impactSpeed = Math.abs(car.v);
       if (impactSpeed > 6) sound.crash(game.time, impactSpeed);
-      if (impactSpeed >= WRECK_IMPACT && !cheats.noCrash && !game.demo) wreckPlayerCar();
+      if (impactSpeed >= WRECK_IMPACT && !cheats.noCrash && !game.demo) wreckPlayerCar(impactSpeed);
       else car.v *= -0.24;
     }
   } else if (game.player.air) {
+    game.submergedTime = 0;
     advanceAir(game.player, dt);
   } else if (!(game.time < (game.player.getUpAt || 0))) {
     const p = game.player;
@@ -2847,10 +3199,26 @@ function updatePlayer(dt) {
     if (p.moving) {
       const sprinting = (keys.has('shift') || touchInput.sprint) && forward > 0;
       const speed = sprinting ? 9.8 : forward < 0 ? 3.9 : 5.3;
-      const x = p.x, z = p.z;
-      movePerson(p, Math.sin(p.a) * forward * speed * dt, Math.cos(p.a) * forward * speed * dt, 0.48);
-      p.moving = p.x !== x || p.z !== z;
-      if (p.moving) p.stride += speed * 2.25 * dt;
+      const prevY = groundHeightAt(p.x, p.z);
+      const targetY = forward > 0 && !game.demo
+        ? isletHeightAt(p.x + Math.sin(p.a) * AUTO_JUMP_LOOKAHEAD, p.z + Math.cos(p.a) * AUTO_JUMP_LOOKAHEAD)
+        : null;
+      if (targetY !== null && targetY > prevY + AUTO_JUMP_MIN_STEP) {
+        startAutoJump(p, prevY, targetY, speed);
+      } else {
+        const x = p.x, z = p.z;
+        movePerson(p, Math.sin(p.a) * forward * speed * dt, Math.cos(p.a) * forward * speed * dt, 0.48);
+        p.moving = p.x !== x || p.z !== z;
+        if (p.moving) p.stride += speed * 2.25 * dt;
+      }
+    }
+    if (!game.player.air && !game.demo && WATER_Y - groundHeightAt(p.x, p.z) > PLAYER_HEIGHT) {
+      game.submergedTime += dt;
+      if (game.submergedTime >= underwaterSeconds) {
+        beginArrest();
+      }
+    } else {
+      game.submergedTime = 0;
     }
   }
 
@@ -2873,7 +3241,8 @@ function updateTraffic(dt) {
         return ahead > 0 && ahead < lookAhead && Math.abs(dx * fz - dz * fx) < 1.9;
       });
       const edge = 6;
-      const coastDistance = fx < -.5 ? car.x + edge : fx > .5 ? WORLD_END_X + edge - car.x
+      const eastLimit = car.z > WORLD_PAD && car.z < WORLD_END_Z - WORLD_PAD ? TRACK_START_X - edge : WORLD_END_X + edge;
+      const coastDistance = fx < -.5 ? car.x + edge : fx > .5 ? eastLimit - car.x
         : fz < -.5 ? car.z + edge : WORLD_END_Z + edge - car.z;
       if (!car.coastTurn && coastDistance <= 0) {
         car.coastTurn = { x: car.x, z: car.z, heading: car.a, angle: 0 };
@@ -2907,7 +3276,7 @@ function updateTraffic(dt) {
       if (impactSpeed >= WRECK_IMPACT) {
         markWreck(car);
         if (cheats.noCrash || game.demo) driven.v *= 0.53;
-        else wreckPlayerCar();
+        else wreckPlayerCar(impactSpeed);
       } else {
         driven.v *= 0.53;
       }
@@ -3105,12 +3474,13 @@ function appendHumanMesh(mesh, person, shirtColor) {
   const a = person.a || 0;
   const sin = Math.sin(a);
   const cos = Math.cos(a);
+  const groundY = person === game.player ? groundHeightAt(person.x, person.z) : 0;
   const lift = person.air ? Math.max(0, person.air.y) : 0;
   const swing = person.air ? 0.26 : person.moving ? Math.sin(person.stride) * 0.22 : 0;
   const part = (lx, y, lz, w, h, d, color) =>
-    addBox(mesh, person.x + lx * cos + lz * sin, y + lift, person.z - lx * sin + lz * cos, w, h, d, color, a);
+    addBox(mesh, person.x + lx * cos + lz * sin, y + groundY + lift, person.z - lx * sin + lz * cos, w, h, d, color, a);
 
-  addPlane(mesh, person.x, person.z, 0.72, 0.56, PED_SHADOW, 0.245, a);
+  addPlane(mesh, person.x, person.z, 0.72, 0.56, PED_SHADOW, groundY === 0 ? 0.245 : groundY + 0.05, a);
   part(-0.14, 0.13,  swing, 0.24, 0.63, 0.26, PALETTE.dark);
   part( 0.14, 0.13, -swing, 0.24, 0.63, 0.26, PALETTE.dark);
   part( 0,    0.74,  0,     0.56, 0.62, 0.39, shirtColor);
@@ -3211,7 +3581,7 @@ function buildSkyMesh(mesh, eye, inView) {
 const SATELLITE_HEIGHT_PER_SPEED = 175 / 44;
 const SATELLITE_MIN_HEIGHT = 25;
 const SATELLITE_FOG_SCALE = 0.35;
-const CHASE_FAR_DISTANCE = 760;
+const CHASE_FAR_DISTANCE = 2000;
 
 function render(dt) {
   const dpr = Math.min(devicePixelRatio || 1, perf.dprCap);
@@ -3233,11 +3603,13 @@ function render(dt) {
   } else {
     game.camYaw = game.player.a;
   }
-  if (game.demo && !game.camSatellite && game.time < DEMO_ROADSIDE_FROM) {
-    // The demo's chase camera rides ahead of the car, looking back at it,
-    // so the police following behind stay in view; from behind the car,
-    // even 35 degrees to the side, they were out of the frame.
-    game.camOrbit = DEMO_CHASE_ORBIT;
+  if (game.demo) {
+    if (!demo.userCamera && !game.camSatellite && game.time < DEMO_ROADSIDE_FROM) {
+      // The demo's chase camera rides ahead of the car, looking back at it,
+      // so the police following behind stay in view; from behind the car,
+      // even 35 degrees to the side, they were out of the frame.
+      game.camOrbit = DEMO_CHASE_ORBIT;
+    }
   } else if (!game.camDragging) {
     game.camOrbit *= Math.exp(-dt * (game.car ? 1.75 : 7));
   }
@@ -3246,7 +3618,8 @@ function render(dt) {
   // it is expressed as a chase camera whose angle, distance, and lift land
   // exactly on that point, so culling and the look-at work unchanged.
   const roadside = demoRoadsideEye();
-  const focusY = game.car ? 1.15 : 1.38;
+  const groundY = game.car ? 0 : groundHeightAt(actor.x, actor.z);
+  const focusY = groundY + (game.car ? 1.15 : 1.38);
   const camAngle = roadside ? Math.atan2(actor.x - roadside.x, actor.z - roadside.z) : game.camYaw + game.camOrbit;
   // The satellite view looks down at 45 degrees from high above and behind,
   // so the camera is as far behind the actor as it is high.
@@ -3269,7 +3642,7 @@ function render(dt) {
   }
 
   const desiredX = actor.x - sin * camDist * pull;
-  const desiredY = focusY + camLift * pull;
+  const desiredY = Math.max(WATER_Y + CAMERA_MIN_WATER_CLEARANCE, focusY + camLift * pull);
   const desiredZ = actor.z - cos * camDist * pull;
   if (!game.camEye || pull < 1 || roadside) {
     game.camEye = [desiredX, desiredY, desiredZ];
@@ -3369,8 +3742,11 @@ function render(dt) {
   }
 
   const speedText = game.car ? `${Math.round(Math.abs(game.car.v) * 2.24)} mph` : 'On foot';
+  const airText = !game.car && game.submergedTime > 0
+    ? `  /  Air ${Math.ceil(Math.max(0, underwaterSeconds - game.submergedTime))}s`
+    : '';
   const stars = game.heat ? `  /  ${'★'.repeat(game.heat)}` : '';
-  const statsText = `$${game.cash}  /  ${speedText}  /  ${Math.round(dist2D(actor, target))} m  /  ${perf.displayFps} fps${stars}`;
+  const statsText = `$${game.cash}  /  ${speedText}  /  ${Math.round(dist2D(actor, target))} m  /  ${perf.displayFps} fps${airText}${stars}`;
   if (hudCache.stats !== statsText) {
     hudCache.stats = statsText;
     hudEls.stats.textContent = statsText;
@@ -3380,7 +3756,7 @@ function render(dt) {
   const prompt = game.paused
     ? (touchInput.enabled ? 'Paused · Tap Resume' : 'Paused · Esc to resume')
     : game.demo
-      ? (touchInput.enabled ? DEMO_TOUCH_PROMPT : DEMO_PROMPT)
+      ? ''
     : game.time < game.noteUntil
       ? game.note
       : touchInput.enabled
@@ -3394,6 +3770,22 @@ function render(dt) {
     hudCache.msg = prompt;
     hudEls.msg.hidden = !prompt;
     hudEls.msg.textContent = prompt;
+  }
+
+  const demoHidden = !game.demo || game.paused;
+  const demoPrompt = touchInput.enabled ? DEMO_TOUCH_PROMPT : DEMO_PROMPT;
+  if (hudCache.demoHidden !== demoHidden) {
+    hudCache.demoHidden = demoHidden;
+    hudEls.demoBar.hidden = demoHidden;
+  }
+  if (hudCache.demoPrompt !== demoPrompt) {
+    hudCache.demoPrompt = demoPrompt;
+    hudEls.demoPrompt.textContent = demoPrompt;
+  }
+  const toughHidden = !cheats.noCrash;
+  if (hudCache.toughHidden !== toughHidden) {
+    hudCache.toughHidden = toughHidden;
+    hudEls.btnTough.hidden = toughHidden;
   }
 
   const shownSteer = touchInput.steer || mouseSteer();
@@ -3422,10 +3814,8 @@ function updateTouchHud(nearbyCar) {
   const inCar = Boolean(game.car);
   const wrecked = Boolean(game.car && game.car.kind === 'wreck');
   const steerHidden = controlsHidden || wrecked;
-  const steerLabel = inCar ? 'Steer' : 'Turn';
-  const pedalsHidden = wrecked;
-  const gasLabel = inCar ? 'Gas' : 'Walk';
-  const brakeLabel = inCar ? 'Brake' : 'Back';
+  const stickUpLabel = inCar ? 'Gas' : 'Walk';
+  const stickDownLabel = inCar ? 'Brake' : 'Back';
   const handbrakeHidden = !inCar || wrecked;
   const sprintHidden = inCar;
 
@@ -3448,22 +3838,17 @@ function updateTouchHud(nearbyCar) {
     hudEls.touchSteer.hidden = steerHidden;
     if (steerHidden && touchInput.steerPointerId !== null) {
       touchInput.steerPointerId = null;
+      touchInput.stickX = 0;
+      touchInput.stickY = 0;
       touchInput.steer = 0;
+      touchInput.gas = false;
+      touchInput.brake = false;
       updateTouchSteerVisual();
     }
   }
-  if (hudCache.steerLabel !== steerLabel) { hudCache.steerLabel = steerLabel; hudEls.touchSteerLabel.textContent = steerLabel; }
+  if (hudCache.stickUpLabel !== stickUpLabel) { hudCache.stickUpLabel = stickUpLabel; hudEls.touchStickUp.textContent = stickUpLabel; }
+  if (hudCache.stickDownLabel !== stickDownLabel) { hudCache.stickDownLabel = stickDownLabel; hudEls.touchStickDown.textContent = stickDownLabel; }
   if (hudCache.rightHidden !== controlsHidden) { hudCache.rightHidden = controlsHidden; hudEls.touchRight.hidden = controlsHidden; }
-  if (hudCache.pedalsHidden !== pedalsHidden) {
-    hudCache.pedalsHidden = pedalsHidden;
-    hudEls.touchPedals.hidden = pedalsHidden;
-    if (pedalsHidden) {
-      touchHoldReleaseByKey.gas?.();
-      touchHoldReleaseByKey.brake?.();
-    }
-  }
-  if (hudCache.gasLabel !== gasLabel) { hudCache.gasLabel = gasLabel; hudEls.btnGas.textContent = gasLabel; }
-  if (hudCache.brakeLabel !== brakeLabel) { hudCache.brakeLabel = brakeLabel; hudEls.btnBrake.textContent = brakeLabel; }
   if (hudCache.handbrakeHidden !== handbrakeHidden) {
     hudCache.handbrakeHidden = handbrakeHidden;
     hudEls.btnHandbrake.hidden = handbrakeHidden;
@@ -3486,6 +3871,7 @@ window.addEventListener('keydown', e => {
   const k = e.key.toLowerCase();
   if (!TRACKED_KEYS.has(k) || e.ctrlKey || e.metaKey || e.altKey) return;
   e.preventDefault();
+  if (!game.demo) notePlayerActivity();
 
   if (!e.repeat && !sound.muted && k !== 'm') sound.activate();
   if (k === 'escape' && !e.repeat) {
@@ -3494,7 +3880,8 @@ window.addEventListener('keydown', e => {
   } else if (k === 'm' && !e.repeat) {
     sound.toggleMute();
   } else if (k === 'r' && !e.repeat) {
-    resetGame();
+    returnToDemo();
+    return;
   }
 
   if (!game.paused) {
@@ -3521,6 +3908,7 @@ window.addEventListener('pagehide', () => {
 });
 window.addEventListener('pointerdown', event => {
   if (event.pointerType === 'touch') enableTouchUi();
+  if (!game.demo) notePlayerActivity();
   if (!sound.muted) sound.activate();
 });
 // Mobile Safari sometimes requires a touchend or click gesture to resume Web Audio.
@@ -3536,6 +3924,8 @@ function preventContextMenu(event) {
   event.preventDefault();
 }
 viewCanvas.addEventListener('contextmenu', preventContextMenu);
+hudEls.demoBar.addEventListener('contextmenu', preventContextMenu);
+hudEls.btnTough.addEventListener('contextmenu', preventContextMenu);
 hudEls.touchBar.addEventListener('contextmenu', preventContextMenu);
 hudEls.touchSteer.addEventListener('contextmenu', preventContextMenu);
 hudEls.touchRight.addEventListener('contextmenu', preventContextMenu);
@@ -3548,66 +3938,103 @@ function capturePointerSafely(element, pointerId) {
   }
 }
 
+function beginCameraDrag(event) {
+  event.preventDefault();
+  if (game.demo && !demo.userCamera) {
+    const roadside = demoRoadsideEye();
+    if (roadside) {
+      const actor = getActor();
+      game.camOrbit = angleDiff(game.camYaw, Math.atan2(actor.x - roadside.x, actor.z - roadside.z));
+    }
+    demo.userCamera = true;
+    game.camEye = null;
+  }
+  cameraDrag.pointerId = event.pointerId;
+  cameraDrag.pointerType = event.pointerType;
+  cameraDrag.lastX = event.clientX;
+  game.camDragging = true;
+  viewCanvas.classList.add('dragging');
+  capturePointerSafely(viewCanvas, event.pointerId);
+}
+
 viewCanvas.addEventListener('auxclick', e => { if (e.button === 1) e.preventDefault(); });
 viewCanvas.addEventListener('pointerdown', event => {
-  if (game.paused || game.demo) return;
+  if (game.paused) return;
+  if (game.demo) {
+    if (cameraDrag.pointerId === null &&
+        ((event.pointerType === 'mouse' && (event.button === 0 || event.button === 1 || event.button === 2)) ||
+         event.pointerType === 'touch')) {
+      beginCameraDrag(event);
+    }
+    return;
+  }
   if (event.pointerType === 'mouse') {
     if (event.button === 0 || event.button === 2) {
       event.preventDefault();
       syncMouseActor();
       driveMouse.buttons = event.buttons & 3;
-    } else if (event.button === 1) {
-      event.preventDefault();
-      game.camDragging = true;
-      capturePointerSafely(viewCanvas, event.pointerId);
+    } else if (event.button === 1 && cameraDrag.pointerId === null) {
+      beginCameraDrag(event);
     }
     return;
   }
-  if (event.pointerType === 'touch' && touchCamera.pointerId === null) {
-    event.preventDefault();
-    touchCamera.pointerId = event.pointerId;
-    touchCamera.lastX = event.clientX;
-    game.camDragging = true;
-    capturePointerSafely(viewCanvas, event.pointerId);
+  if (event.pointerType === 'touch' && cameraDrag.pointerId === null) {
+    beginCameraDrag(event);
   }
 });
 window.addEventListener('pointerup', event => {
   if (event.pointerType === 'mouse') {
     driveMouse.buttons &= event.buttons;
-    if (event.button === 1) game.camDragging = false;
-    return;
   }
-  if (event.pointerId === touchCamera.pointerId) {
-    touchCamera.pointerId = null;
-    game.camDragging = false;
+  if (event.pointerId === cameraDrag.pointerId) {
+    endCameraDrag();
   }
 });
 window.addEventListener('pointercancel', event => {
-  if (event.pointerId === touchCamera.pointerId) {
-    touchCamera.pointerId = null;
-    game.camDragging = false;
+  if (event.pointerId === cameraDrag.pointerId) {
+    endCameraDrag();
   }
 });
 viewCanvas.addEventListener('lostpointercapture', event => {
-  if (event.pointerType === 'mouse' || event.pointerId === touchCamera.pointerId) {
-    if (event.pointerId === touchCamera.pointerId) touchCamera.pointerId = null;
-    game.camDragging = false;
+  if (event.pointerId === cameraDrag.pointerId) {
+    endCameraDrag();
   }
 });
 window.addEventListener('pointermove', event => {
-  if (game.paused || event.pointerId !== touchCamera.pointerId) return;
-  const deltaX = clamp(event.clientX - touchCamera.lastX, -120, 120);
-  touchCamera.lastX = event.clientX;
-  game.camOrbit -= deltaX * TOUCH_CAMERA_ORBIT_SCALE;
+  if (game.paused || event.pointerId !== cameraDrag.pointerId) return;
+  const rawDeltaX = document.pointerLockElement === viewCanvas
+    ? (event.movementX || 0)
+    : (event.clientX - cameraDrag.lastX);
+  const deltaX = clamp(rawDeltaX, -120, 120);
+  cameraDrag.lastX = event.clientX;
+  driveMouse.steer = 0;
+  game.camOrbit -= deltaX * CAMERA_ORBIT_SCALE;
   game.camEye = null;
+  if (!game.demo && deltaX !== 0) notePlayerActivity();
 });
 
-function computeTouchSteer(clientX) {
-  const rect = hudEls.touchSteer.getBoundingClientRect();
-  const halfSpan = Math.max(1, rect.width * TOUCH_STEER_HALF_SPAN_FRACTION);
-  const raw = clamp((clientX - (rect.left + rect.width / 2)) / halfSpan, -1, 1);
-  if (Math.abs(raw) <= TOUCH_STEER_DEADZONE) return 0;
-  return Math.sign(raw) * (Math.abs(raw) - TOUCH_STEER_DEADZONE) / (1 - TOUCH_STEER_DEADZONE);
+function applyStickDeadzone(value, deadzone) {
+  if (Math.abs(value) <= deadzone) return 0;
+  return Math.sign(value) * (Math.abs(value) - deadzone) / (1 - deadzone);
+}
+
+function applyTouchStick(clientX, clientY) {
+  const rect = hudEls.touchSteerSlot.getBoundingClientRect();
+  const maxRadius = Math.max(1, Math.min(rect.width, rect.height) / 2 - TOUCH_STEER_KNOB_PADDING_PX);
+  let dx = clientX - (rect.left + rect.width / 2);
+  let dy = clientY - (rect.top + rect.height / 2);
+  const dist = Math.hypot(dx, dy);
+  if (dist > maxRadius) {
+    const scale = maxRadius / dist;
+    dx *= scale;
+    dy *= scale;
+  }
+  touchInput.stickX = dx / maxRadius;
+  touchInput.stickY = dy / maxRadius;
+  touchInput.steer = applyStickDeadzone(touchInput.stickX, TOUCH_STEER_DEADZONE);
+  const throttle = applyStickDeadzone(-touchInput.stickY, TOUCH_THROTTLE_DEADZONE);
+  touchInput.gas = throttle > 0;
+  touchInput.brake = throttle < 0;
 }
 
 hudEls.touchSteer.addEventListener('pointerdown', event => {
@@ -3615,20 +4042,26 @@ hudEls.touchSteer.addEventListener('pointerdown', event => {
   event.preventDefault();
   event.stopPropagation();
   enableTouchUi();
+  notePlayerActivity();
   touchInput.steerPointerId = event.pointerId;
-  touchInput.steer = computeTouchSteer(event.clientX);
+  applyTouchStick(event.clientX, event.clientY);
   capturePointerSafely(hudEls.touchSteer, event.pointerId);
   updateTouchSteerVisual();
 });
 window.addEventListener('pointermove', event => {
   if (event.pointerId !== touchInput.steerPointerId) return;
-  touchInput.steer = computeTouchSteer(event.clientX);
+  notePlayerActivity();
+  applyTouchStick(event.clientX, event.clientY);
   updateTouchSteerVisual();
 });
 function releaseTouchSteer(event) {
   if (event.pointerId !== touchInput.steerPointerId) return;
   touchInput.steerPointerId = null;
+  touchInput.stickX = 0;
+  touchInput.stickY = 0;
   touchInput.steer = 0;
+  touchInput.gas = false;
+  touchInput.brake = false;
   updateTouchSteerVisual();
 }
 window.addEventListener('pointerup', releaseTouchSteer);
@@ -3652,6 +4085,7 @@ function bindTouchHold(keyName, buttonEl, onChange) {
     event.preventDefault();
     event.stopPropagation();
     enableTouchUi();
+    notePlayerActivity();
     activePointers.add(event.pointerId);
     capturePointerSafely(buttonEl, event.pointerId);
     syncState();
@@ -3665,17 +4099,21 @@ function bindTouchHold(keyName, buttonEl, onChange) {
   buttonEl.addEventListener('lostpointercapture', release);
 }
 
-bindTouchHold('gas', hudEls.btnGas, pressed => { touchInput.gas = pressed; });
-bindTouchHold('brake', hudEls.btnBrake, pressed => { touchInput.brake = pressed; });
 bindTouchHold('handbrake', hudEls.btnHandbrake, pressed => { touchInput.handbrake = pressed; });
 bindTouchHold('sprint', hudEls.btnSprint, pressed => { touchInput.sprint = pressed; });
 
-for (const tapButton of [hudEls.btnInteract, hudEls.btnCam, hudEls.btnSound, hudEls.btnPause, hudEls.btnRestart]) {
+for (const tapButton of [hudEls.btnTough, hudEls.btnInteract, hudEls.btnCam, hudEls.btnSound, hudEls.btnPause, hudEls.btnRestart]) {
   tapButton.addEventListener('pointerdown', event => {
     if (event.pointerType === 'touch') enableTouchUi();
+    if (!game.demo) notePlayerActivity();
     event.stopPropagation();
   });
 }
+
+hudEls.btnTough.addEventListener('click', () => {
+  cheats.noCrash = false;
+  say('Cheat: Tough off', 3);
+});
 
 hudEls.btnInteract.addEventListener('click', () => {
   if (game.paused || game.demo) return;
@@ -3701,7 +4139,7 @@ hudEls.btnPause.addEventListener('click', () => {
 });
 hudEls.btnRestart.addEventListener('click', () => {
   if (game.demo) return;
-  resetGame();
+  returnToDemo();
 });
 
 if (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) {
@@ -3718,17 +4156,21 @@ function mouseSteerSpanPixels() {
 }
 // Listening on window keeps steering while the uncaptured cursor is outside the canvas.
 window.addEventListener('pointermove', e => {
-  if (game.paused || e.pointerType !== 'mouse') return;
+  if (game.paused || game.demo || e.pointerType !== 'mouse' || e.pointerId === cameraDrag.pointerId) return;
   syncMouseActor();
   const dx = clamp(e.movementX || 0, -120, 120);
   const moved = (e.movementX || 0) !== 0 || (e.movementY || 0) !== 0;
   if (game.camDragging || (e.buttons & 4)) {
     driveMouse.steer = 0;
-    game.camOrbit -= dx * 0.008;
+    game.camOrbit -= dx * CAMERA_ORBIT_SCALE;
     game.camEye = null;
+    if (dx !== 0) notePlayerActivity();
     return;
   }
-  if (moved) driveMouse.steerActive = true;
+  if (moved) {
+    driveMouse.steerActive = true;
+    notePlayerActivity();
+  }
   if (document.pointerLockElement === viewCanvas) {
     // A captured cursor has no position, so movement drives a hidden cursor.
     driveMouse.steer = clamp(driveMouse.steer + dx / mouseSteerSpanPixels(), -1, 1);
@@ -3739,13 +4181,13 @@ window.addEventListener('pointermove', e => {
   }
 });
 viewCanvas.addEventListener('dblclick', () => {
-  if (touchInput.enabled || game.paused || document.pointerLockElement === viewCanvas) return;
+  if (touchInput.enabled || game.paused || game.demo || document.pointerLockElement === viewCanvas) return;
   try { viewCanvas.requestPointerLock?.()?.catch(() => {}); } catch (_) { /* Unlocked input still works. */ }
 });
 document.addEventListener('pointerlockchange', () => {
   if (document.pointerLockElement !== viewCanvas) {
     clearDriveMouse();
-    game.camDragging = false;
+    endCameraDrag();
   }
 });
 viewCanvas.addEventListener('webglcontextlost', e => {
@@ -3777,6 +4219,19 @@ try {
     const dt = clamp(rawDt, 0, 0.05);
     lastTime = now;
     perf.tick(rawDt);
+    if (!game.demo) {
+      const anyInputHeld = keys.size > 0 || driveMouse.buttons !== 0 ||
+        touchInput.gas || touchInput.brake || touchInput.handbrake || touchInput.sprint ||
+        touchInput.steerPointerId !== null || game.camDragging;
+      if (anyInputHeld) {
+        game.idleTime = 0;
+      } else if (rawDt > 0) {
+        game.idleTime += rawDt;
+        if (game.idleTime >= idleDemoSeconds) {
+          returnToDemo();
+        }
+      }
+    }
     if (!game.paused) {
       const steps = Math.max(1, Math.ceil(dt * 70));
       for (let i = 0; i < steps; i++) update(dt / steps);
