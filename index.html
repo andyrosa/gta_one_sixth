@@ -1,0 +1,3203 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Island Pun</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    overflow: hidden;
+    background: #161e30;
+    color: #f7f5fa;
+    font: 14px system-ui, sans-serif;
+  }
+  #view {
+    display: block;
+    width: 100vw;
+    height: 100vh;
+    touch-action: none;
+  }
+  .panel {
+    position: fixed;
+    padding: 12px 15px;
+    background: #14182bdc;
+    border: 1px solid #dcd6ff31;
+    border-radius: 12px;
+    box-shadow: 0 8px 32px #0005;
+    pointer-events: none;
+  }
+  #info { top: 16px; left: 16px; min-width: 245px; }
+  #job { color: #ffcf78; }
+  #stats { margin-top: 5px; color: #d3d6e7; font-variant-numeric: tabular-nums; }
+
+  /* The mission arrow rides on the steering bar in place of a dot: its
+     position shows the steering, and its direction points to the target. */
+  #arrow {
+    width: 20px;
+    height: 26px;
+    background: #ffcf78;
+    clip-path: polygon(50% 0, 100% 45%, 65% 45%, 65% 100%, 35% 100%, 35% 45%, 0 45%);
+  }
+
+
+  /* The help panel stays right of the centered steering bar (half its width,
+     130px, plus gaps), wrapping its lines instead of spreading under the bar. */
+  #help {
+    right: 16px;
+    bottom: 16px;
+    max-width: calc(50vw - 162px);
+    text-align: right;
+    font-size: 12px;
+    color: #d3d6e7;
+    line-height: 1.65;
+  }
+  #help b { color: #fff; }
+
+  #msg {
+    bottom: 60px;
+    left: 50%;
+    transform: translateX(-50%);
+    max-width: 90vw;
+    text-align: center;
+    color: #a0ffdf;
+  }
+  #error {
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    max-width: 90vw;
+    pointer-events: auto;
+  }
+  /* The steering bar and the message above it sit at the bottom edge, below
+     the character and the car; higher up they covered them. */
+  #steer {
+    bottom: 16px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: min(260px, 60vw);
+    padding: 9px 12px;
+  }
+  #steer-track {
+    position: relative;
+    height: 10px;
+    border-radius: 5px;
+    background: #dcd6ff26;
+  }
+  #steer-straight {
+    position: absolute;
+    top: -3px;
+    bottom: -3px;
+    left: 50%;
+    width: 2px;
+    transform: translateX(-50%);
+    background: #8cf5cf;
+  }
+  #steer-dot {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 20px;
+    height: 26px;
+    margin: -13px 0 0 -10px;
+  }
+  [hidden] { display: none !important; }
+  /* The demo shows only the view and its prompt. */
+  body.demo #info, body.demo #help, body.demo #steer { display: none; }
+  #arrest {
+    position: fixed;
+    inset: 0;
+    display: grid;
+    place-content: center;
+    gap: .55rem;
+    text-align: center;
+    pointer-events: none;
+    background: radial-gradient(ellipse, #070b1344 10%, #080d1ceb 100%);
+    animation: arrest-in 2.4s ease both;
+  }
+  #arrest strong {
+    color: #ff637c;
+    font-size: clamp(46px, 12vw, 125px);
+    letter-spacing: .14em;
+    text-shadow: 0 5px 30px #000;
+  }
+  #arrest span { color: #fff; font-size: 15px; text-shadow: 0 2px 8px #000; }
+  @keyframes arrest-in {
+    0% { opacity: 0; }
+    12%, 74% { opacity: 1; background-color: transparent; }
+    100% { opacity: 1; background-color: #05070d; }
+  }
+  @media (prefers-reduced-motion: reduce) { #arrest { animation: none; } }
+
+  /* On a narrow screen there is no room beside the steering bar, and above
+     it the help panel covered the character, so it moves to the top left,
+     under the job panel. */
+  @media (max-width: 760px) {
+    #help { font-size: 10px; max-width: 70vw; top: 100px; bottom: auto; left: 16px; right: auto; text-align: left; }
+  }
+</style>
+</head>
+<body>
+  <canvas id="view" aria-label="Third-person 3D city sandbox"></canvas>
+
+  <section id="info" class="panel">
+    <div id="job"></div>
+    <div id="stats"></div>
+  </section>
+
+  <div id="help" class="panel">
+    <b>W/S or Up/Down</b> forward / back · <b>A/D or Left/Right</b> turn · <b>E</b> enter / exit<br>
+    <b>Shift</b> sprint · <b>Space</b> handbrake · <b>C</b> chase / satellite view<br>
+    <b>Left mouse</b> gas · <b>Right mouse</b> brake / reverse<br>
+    <b>Mouse</b> steer / turn · <b>Left/right hold</b> walk forward/back<br>
+    <b>Middle-drag</b> look · <b>Double-click</b> capture mouse · <b>Esc</b> release / pause · <b>R</b> restart · <b>M</b> <span id="sound-state">mute</span>
+  </div>
+
+  <div id="steer" class="panel" aria-hidden="true">
+    <div id="steer-track"><div id="steer-straight"></div><div id="steer-dot"><div id="arrow"></div></div></div>
+  </div>
+
+  <div id="msg" class="panel" role="status" hidden></div>
+  <div id="error" class="panel" hidden></div>
+  <div id="arrest" role="status" hidden>
+    <strong>BUSTED</strong>
+    <span id="arrest-detail"></span>
+  </div>
+
+<script>
+'use strict';
+
+// ============================================================================
+// Constants & Palette
+// ============================================================================
+
+const $ = id => document.getElementById(id);
+const TAU = Math.PI * 2;
+
+// Declared first because constants throughout the script are multiples of it.
+const GRAVITY = 9.81;
+const BLOCK_STEP = 76;
+// The island is 10 blocks east-west (x) by 5 north-south (z): 50 blocks,
+// about the area of the earlier 7 x 7 square.
+const GRID_COLS = 10;
+const GRID_ROWS = 5;
+const WORLD_END_X = BLOCK_STEP * GRID_COLS;
+const WORLD_END_Z = BLOCK_STEP * GRID_ROWS;
+const WORLD_PAD = 13;
+// A parked car's center lies this far from the road's center line, which puts
+// its side (half width 1.26 m) about 0.14 m from the curb at WORLD_PAD. Traffic
+// stops for any car within 1.9 m of its lane center at 3.4 m, so a parked car
+// at 2 m from the center line blocked a lane for good.
+const PARKED_CURB_OFFSET = WORLD_PAD - 1.4;
+// A parked car's center lies at least this far from the cross road's center
+// line, because parking near a corner is illegal and blocks the view of the
+// crossing: the cross road's curb (WORLD_PAD), then a 6 m (20 ft) clear zone,
+// then half the car's length (2.5 m).
+const PARKED_CORNER_CLEARANCE = WORLD_PAD + 6 + 2.5;
+// The mint starter car parks at the east curb of the road at x = BLOCK_STEP.
+const STARTER_CAR = { x: BLOCK_STEP + PARKED_CURB_OFFSET, z: BLOCK_STEP - PARKED_CORNER_CLEARANCE, a: Math.PI };
+// The player starts on the west sidewalk, across the road from the starter car
+// and facing it (heading +x), so the first view shows the car to walk to. The
+// sidewalk line is 0.7 m inside the block edge, where pedestrians walk.
+const PLAYER_START = { x: BLOCK_STEP - WORLD_PAD - 0.7, z: STARTER_CAR.z, a: Math.PI / 2 };
+const WATER_Y = -2.4;
+// Coast profile, in meters out from the deck edge: the parapet and seawall
+// face end at COAST_WALL_OUT, the sand starts 1.5 m below the street and
+// slopes evenly to SAND_END_Y, just under the water, at SAND_END_OUT.
+const COAST_WALL_OUT = 1.2;
+const SAND_TOP_Y = -1.5;
+const SAND_END_OUT = 26;
+const SAND_END_Y = WATER_Y - 0.2;
+// The deep-ocean plane lies this far below the water surface only so that
+// the shallow reef plane, which is the water surface, draws over it without
+// flicker; it is a drawing offset, not a second water level.
+const OCEAN_PLANE_DROP = 0.12;
+const FOG_TILE = 40;
+function sandHeightAt(out) {
+  return SAND_TOP_Y + (SAND_END_Y - SAND_TOP_Y) * (out - COAST_WALL_OUT) / (SAND_END_OUT - COAST_WALL_OUT);
+}
+// The water line is where the sand slope meets the water surface.
+const WATER_LINE_OUT = COAST_WALL_OUT + (SAND_TOP_Y - WATER_Y) / (SAND_TOP_Y - SAND_END_Y) * (SAND_END_OUT - COAST_WALL_OUT);
+const SKY_COLOR = [0.56, 0.77, 0.94];
+const SUN_DIR = [0.52, 0.34, -0.78];
+
+const hexToRgb = hex => hex.match(/../g).map(pair => parseInt(pair, 16) / 255);
+const shade = (rgb, factor) => rgb.map(v => clamp(v * factor, 0, 1));
+
+const PALETTE = {
+  asphalt: hexToRgb('414252'),
+  sidewalk: hexToRgb('777687'),
+  seawall: hexToRgb('8b8b96'),
+  sand: hexToRgb('dfc596'),
+  oceanDeep: hexToRgb('1e658f'),
+  oceanShallow: hexToRgb('3aa3b8'),
+  foam: hexToRgb('d8f4f8'),
+  grass: hexToRgb('506b66'),
+  yellow: hexToRgb('cca776'),
+  glass: hexToRgb('353e58'),
+  lit: hexToRgb('e8b879'),
+  dark: hexToRgb('202637'),
+  white: hexToRgb('ebedf6'),
+  mint: hexToRgb('72f5c6'),
+  trunk: hexToRgb('73564e'),
+  leafDark: hexToRgb('547c68'),
+  leafLight: hexToRgb('658c74'),
+  skin: hexToRgb('d7a797'),
+  beacon: hexToRgb('ffd077'),
+  sunCore: hexToRgb('fff9d6'),
+  sunHalo: hexToRgb('ffd175'),
+  cloud: hexToRgb('f6f8fc'),
+  sirenRedOn: hexToRgb('ff4680'),
+  sirenRedOff: hexToRgb('64324f'),
+  sirenBlueOn: hexToRgb('55aaff'),
+  sirenBlueOff: hexToRgb('29467d'),
+  vehicles: ['ed7187', '69dccc', 'f1ad6b', '9996d8', 'a6bad2', '79a7d1', 'e2ccd7'].map(hexToRgb),
+  buildings: ['69768c', '958195', '77758d', '697f89', 'a18884', '8b8199'].map(hexToRgb),
+};
+
+const MISSION_AREAS = ['Harbor', 'Coastline', 'Midtown', 'Pier', 'Bayview', 'Boardwalk', 'Palm', 'Cross-Island', 'Seawall', 'Lagoon'];
+const MISSION_TYPES = ['Run', 'Express', 'Relay', 'Dash', 'Drop', 'Circuit'];
+
+function randomRoadPoint(fromPt, minDist) {
+  let best = null;
+  let bestDist = -1;
+  for (let i = 0; i < 40; i++) {
+    // A road running along z (fixed x) or along x (fixed z).
+    const alongZ = Math.random() < 0.5;
+    const road = Math.floor(Math.random() * ((alongZ ? GRID_COLS : GRID_ROWS) + 1)) * BLOCK_STEP;
+    const pos = 16 + Math.random() * ((alongZ ? WORLD_END_Z : WORLD_END_X) - 32);
+    const pt = alongZ ? { x: road, z: pos } : { x: pos, z: road };
+    const d = dist2D(pt, fromPt);
+    if (d >= minDist) return pt;
+    if (d > bestDist) {
+      best = pt;
+      bestDist = d;
+    }
+  }
+  return best;
+}
+
+function generateMission(origin) {
+  const area = MISSION_AREAS[Math.floor(Math.random() * MISSION_AREAS.length)];
+  const type = MISSION_TYPES[Math.floor(Math.random() * MISSION_TYPES.length)];
+  const start = randomRoadPoint(origin, 180);
+  const stopCount = 3 + Math.floor(Math.random() * 2);
+  const stops = [];
+  let prev = start;
+  let totalDist = 0;
+
+  for (let i = 0; i < stopCount; i++) {
+    const next = randomRoadPoint(prev, 240);
+    totalDist += Math.abs(next.x - prev.x) + Math.abs(next.z - prev.z);
+    stops.push(next);
+    prev = next;
+  }
+
+  return {
+    name: `${area} ${type}`,
+    start,
+    stops,
+    time: Math.round(totalDist / 18) + 12,
+    pay: Math.max(300, Math.round((totalDist * 0.6) / 25) * 25),
+  };
+}
+
+const TRACKED_KEYS = new Set([
+  'w', 'a', 's', 'd',
+  'arrowup', 'arrowdown', 'arrowleft', 'arrowright',
+  ' ', 'shift', 'e', 'escape', 'r', 'c', 'm',
+]);
+
+// ============================================================================
+// Math & Seeded PRNG
+// ============================================================================
+
+const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
+const lerp = (a, b, t) => a + (b - a) * t;
+const dist2D = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
+const angleDiff = (from, to) => Math.atan2(Math.sin(to - from), Math.cos(to - from));
+const nearestRoad = (v, worldEnd) => clamp(Math.round(v / BLOCK_STEP) * BLOCK_STEP, 0, worldEnd);
+
+let rngSeed = 332;
+function rand() {
+  rngSeed = (Math.imul(rngSeed, 1664525) + 1013904223) >>> 0;
+  return rngSeed / 4294967296;
+}
+const pick = list => list[Math.floor(rand() * list.length)];
+
+const vpMatrix = new Float32Array(16);
+const eyeUniform = new Float32Array(3);
+
+function updateViewProjMatrix(eye, tx, ty, tz, aspect, far) {
+  let zx = eye[0] - tx, zy = eye[1] - ty, zz = eye[2] - tz;
+  const zLen = Math.hypot(zx, zy, zz) || 1;
+  zx /= zLen; zy /= zLen; zz /= zLen;
+
+  let xx = zz, xy = 0, xz = -zx;
+  const xLen = Math.hypot(xx, xz) || 1;
+  xx /= xLen; xz /= xLen;
+
+  const yx = zy * xz - zz * xy;
+  const yy = zz * xx - zx * xz;
+  const yz = zx * xy - zy * xx;
+
+  const ex = -(xx * eye[0] + xy * eye[1] + xz * eye[2]);
+  const ey = -(yx * eye[0] + yy * eye[1] + yz * eye[2]);
+  const ez = -(zx * eye[0] + zy * eye[1] + zz * eye[2]);
+
+  const near = 0.45;
+  const f = 1 / Math.tan(0.54);
+  const fx = f / aspect;
+  const a = (far + near) / (near - far);
+  const b = (2 * far * near) / (near - far);
+
+  vpMatrix[0]  = xx * fx; vpMatrix[1]  = yx * f; vpMatrix[2]  = a * zx;     vpMatrix[3]  = -zx;
+  vpMatrix[4]  = xy * fx; vpMatrix[5]  = yy * f; vpMatrix[6]  = a * zy;     vpMatrix[7]  = -zy;
+  vpMatrix[8]  = xz * fx; vpMatrix[9]  = yz * f; vpMatrix[10] = a * zz;     vpMatrix[11] = -zz;
+  vpMatrix[12] = ex * fx; vpMatrix[13] = ey * f; vpMatrix[14] = a * ez + b; vpMatrix[15] = -ez;
+  return vpMatrix;
+}
+
+// ============================================================================
+// WebGL Setup & Allocation-Free Geometry Builders
+// ============================================================================
+
+const viewCanvas = $('view');
+const gl = viewCanvas.getContext('webgl', { alpha: false, antialias: true });
+
+const renderer = {
+  program: null,
+  staticBuf: null,
+  dynamicBuf: null,
+  skyBuf: null,
+  staticVerts: 0,
+  aPos: 0,
+  aColor: 0,
+  uVP: null,
+  uEye: null,
+  uFogScale: null,
+  width: 0,
+  height: 0,
+};
+
+function createMeshBuilder(initialFloats) {
+  return {
+    data: new Float32Array(initialFloats),
+    len: 0,
+    reset() {
+      this.len = 0;
+    },
+    ensure(extra) {
+      const needed = this.len + extra;
+      if (needed <= this.data.length) return;
+      let nextSize = this.data.length;
+      while (nextSize < needed) nextSize *= 2;
+      const grown = new Float32Array(nextSize);
+      grown.set(this.data.subarray(0, this.len));
+      this.data = grown;
+    },
+    view() {
+      return this.data.subarray(0, this.len);
+    },
+  };
+}
+
+const dynMesh = createMeshBuilder(160000);
+const skyMesh = createMeshBuilder(32000);
+
+function compileShader(type, source) {
+  const shader = gl.createShader(type);
+  gl.shaderSource(shader, source);
+  gl.compileShader(shader);
+  if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+    throw new Error(gl.getShaderInfoLog(shader));
+  }
+  return shader;
+}
+
+function initWebGL() {
+  if (!gl) {
+    throw new Error('WebGL is unavailable. Enable browser hardware acceleration or try another browser.');
+  }
+
+  const program = gl.createProgram();
+  gl.attachShader(program, compileShader(gl.VERTEX_SHADER, `
+    attribute vec3 aPos, aColor;
+    uniform mat4 uVP;
+    uniform vec3 uEye;
+    varying vec3 vColor;
+    varying float vFog;
+    void main() {
+      gl_Position = uVP * vec4(aPos, 1.0);
+      vColor = aColor;
+      vFog = length(aPos - uEye);
+    }
+  `));
+  gl.attachShader(program, compileShader(gl.FRAGMENT_SHADER, `
+    precision mediump float;
+    uniform float uFogScale;
+    varying vec3 vColor;
+    varying float vFog;
+    void main() {
+      float fog = smoothstep(105.0, 460.0, vFog) * uFogScale;
+      gl_FragColor = vec4(mix(vColor, vec3(${SKY_COLOR[0]}, ${SKY_COLOR[1]}, ${SKY_COLOR[2]}), fog), 1.0);
+    }
+  `));
+  gl.linkProgram(program);
+  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+    throw new Error(gl.getProgramInfoLog(program));
+  }
+
+  gl.useProgram(program);
+  renderer.program = program;
+  renderer.aPos = gl.getAttribLocation(program, 'aPos');
+  renderer.aColor = gl.getAttribLocation(program, 'aColor');
+  renderer.uVP = gl.getUniformLocation(program, 'uVP');
+  renderer.uEye = gl.getUniformLocation(program, 'uEye');
+  renderer.uFogScale = gl.getUniformLocation(program, 'uFogScale');
+  renderer.staticBuf = gl.createBuffer();
+  renderer.dynamicBuf = gl.createBuffer();
+  renderer.skyBuf = gl.createBuffer();
+
+  gl.enable(gl.DEPTH_TEST);
+  gl.enable(gl.CULL_FACE);
+  gl.cullFace(gl.BACK);
+  gl.clearColor(SKY_COLOR[0], SKY_COLOR[1], SKY_COLOR[2], 1);
+}
+
+function bindVertexBuffer(buffer) {
+  gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+  gl.enableVertexAttribArray(renderer.aPos);
+  gl.enableVertexAttribArray(renderer.aColor);
+  gl.vertexAttribPointer(renderer.aPos, 3, gl.FLOAT, false, 24, 0);
+  gl.vertexAttribPointer(renderer.aColor, 3, gl.FLOAT, false, 24, 12);
+}
+
+// Writes one CCW triangle (18 floats) directly into a MeshBuilder
+function pushTri(mesh, x0, y0, z0, x1, y1, z1, x2, y2, z2, r, g, b) {
+  mesh.ensure(18);
+  const d = mesh.data;
+  let o = mesh.len;
+  d[o++] = x0; d[o++] = y0; d[o++] = z0; d[o++] = r; d[o++] = g; d[o++] = b;
+  d[o++] = x1; d[o++] = y1; d[o++] = z1; d[o++] = r; d[o++] = g; d[o++] = b;
+  d[o++] = x2; d[o++] = y2; d[o++] = z2; d[o++] = r; d[o++] = g; d[o++] = b;
+  mesh.len = o;
+}
+
+// Writes one CCW quad (36 floats) directly into a MeshBuilder
+function pushQuad(mesh, x0, y0, z0, x1, y1, z1, x2, y2, z2, x3, y3, z3, r, g, b) {
+  mesh.ensure(36);
+  const d = mesh.data;
+  let o = mesh.len;
+  d[o++] = x0; d[o++] = y0; d[o++] = z0; d[o++] = r; d[o++] = g; d[o++] = b;
+  d[o++] = x1; d[o++] = y1; d[o++] = z1; d[o++] = r; d[o++] = g; d[o++] = b;
+  d[o++] = x2; d[o++] = y2; d[o++] = z2; d[o++] = r; d[o++] = g; d[o++] = b;
+  d[o++] = x0; d[o++] = y0; d[o++] = z0; d[o++] = r; d[o++] = g; d[o++] = b;
+  d[o++] = x2; d[o++] = y2; d[o++] = z2; d[o++] = r; d[o++] = g; d[o++] = b;
+  d[o++] = x3; d[o++] = y3; d[o++] = z3; d[o++] = r; d[o++] = g; d[o++] = b;
+  mesh.len = o;
+}
+
+const BOX_FACES = [
+  [3, 7, 6, 2], // top (+Y)
+  [0, 1, 5, 4], // bottom (-Y)
+  [0, 4, 7, 3], // left (-X)
+  [1, 2, 6, 5], // right (+X)
+  [0, 3, 2, 1], // back (-Z)
+  [4, 5, 6, 7], // front (+Z)
+];
+const FACE_SHADE = [1.05, 0.52, 0.68, 0.87, 0.76, 0.95];
+const boxX = new Float32Array(8);
+const boxY = new Float32Array(8);
+const boxZ = new Float32Array(8);
+
+function addTaperBox(mesh, x, y, z, wBack, wFront, hBack, hFront, d, color, angle = 0) {
+  const hwb = wBack * 0.5;
+  const hwf = wFront * 0.5;
+  const hd = d * 0.5;
+  const sin = angle ? Math.sin(angle) : 0;
+  const cos = angle ? Math.cos(angle) : 1;
+  const cxb = cos * hwb, sxb = sin * hwb;
+  const cxf = cos * hwf, sxf = sin * hwf;
+  const cz = cos * hd, sz = sin * hd;
+
+  boxX[0] = x - cxb - sz; boxZ[0] = z + sxb - cz;
+  boxX[1] = x + cxb - sz; boxZ[1] = z - sxb - cz;
+  boxX[2] = boxX[1];      boxZ[2] = boxZ[1];
+  boxX[3] = boxX[0];      boxZ[3] = boxZ[0];
+  boxX[4] = x - cxf + sz; boxZ[4] = z + sxf + cz;
+  boxX[5] = x + cxf + sz; boxZ[5] = z - sxf + cz;
+  boxX[6] = boxX[5];      boxZ[6] = boxZ[5];
+  boxX[7] = boxX[4];      boxZ[7] = boxZ[4];
+
+  const yBack = y + hBack;
+  const yFront = y + hFront;
+  boxY[0] = y; boxY[1] = y; boxY[2] = yBack;  boxY[3] = yBack;
+  boxY[4] = y; boxY[5] = y; boxY[6] = yFront; boxY[7] = yFront;
+
+  const cr = color[0], cg = color[1], cb = color[2];
+  for (let i = 0; i < 6; i++) {
+    const f = BOX_FACES[i];
+    const s = FACE_SHADE[i];
+    const r = cr * s > 1 ? 1 : cr * s;
+    const g = cg * s > 1 ? 1 : cg * s;
+    const b = cb * s > 1 ? 1 : cb * s;
+    const a = f[0], p = f[1], c = f[2], q = f[3];
+    pushQuad(
+      mesh,
+      boxX[a], boxY[a], boxZ[a],
+      boxX[p], boxY[p], boxZ[p],
+      boxX[c], boxY[c], boxZ[c],
+      boxX[q], boxY[q], boxZ[q],
+      r, g, b,
+    );
+  }
+}
+
+function addBox(mesh, x, y, z, w, h, d, color, angle = 0) {
+  addTaperBox(mesh, x, y, z, w, w, h, h, d, color, angle);
+}
+
+// Upward-facing (+Y) CCW plane
+function addPlane(mesh, x, z, w, d, color, y = 0.035, angle = 0) {
+  const hw = w * 0.5;
+  const hd = d * 0.5;
+  const sin = angle ? Math.sin(angle) : 0;
+  const cos = angle ? Math.cos(angle) : 1;
+  const cx = cos * hw;
+  const sx = sin * hw;
+  const cz = cos * hd;
+  const sz = sin * hd;
+
+  pushQuad(
+    mesh,
+    x - cx - sz, y, z + sx - cz,
+    x - cx + sz, y, z + sx + cz,
+    x + cx + sz, y, z - sx + cz,
+    x + cx - sz, y, z - sx - cz,
+    color[0], color[1], color[2],
+  );
+}
+
+// Single-face outward CCW window quad (2 triangles instead of 12)
+function addWindowZ(mesh, x, y, z, w, h, sign, color) {
+  const hw = w * 0.5;
+  const f = sign > 0 ? 0.95 : 0.76;
+  const r = color[0] * f, g = color[1] * f, b = color[2] * f;
+  if (sign > 0) {
+    pushQuad(mesh, x - hw, y, z, x + hw, y, z, x + hw, y + h, z, x - hw, y + h, z, r, g, b);
+  } else {
+    pushQuad(mesh, x + hw, y, z, x - hw, y, z, x - hw, y + h, z, x + hw, y + h, z, r, g, b);
+  }
+}
+
+function addWindowX(mesh, x, y, z, d, h, sign, color) {
+  const hd = d * 0.5;
+  const f = sign > 0 ? 0.87 : 0.68;
+  const r = color[0] * f, g = color[1] * f, b = color[2] * f;
+  if (sign > 0) {
+    pushQuad(mesh, x, y, z + hd, x, y, z - hd, x, y + h, z - hd, x, y + h, z + hd, r, g, b);
+  } else {
+    pushQuad(mesh, x, y, z - hd, x, y, z + hd, x, y + h, z + hd, x, y + h, z - hd, r, g, b);
+  }
+}
+
+function addTree(mesh, x, y, z, scale = 1) {
+  addBox(mesh, x, y, z, 0.5 * scale, 2.5 * scale, 0.5 * scale, PALETTE.trunk);
+  addBox(mesh, x, y + 1.57 * scale, z, 2.9 * scale, 3.0 * scale, 2.9 * scale, PALETTE.leafDark, rand());
+  addBox(mesh, x, y + 3.02 * scale, z, 2.1 * scale, 1.8 * scale, 2.1 * scale, PALETTE.leafLight, rand());
+}
+
+// ============================================================================
+// Static Island & City Generation
+// ============================================================================
+
+const buildingGrid = Array.from({ length: GRID_COLS * GRID_ROWS }, () => []);
+
+const clouds = [];
+
+function buildIslandMesh() {
+  const mesh = createMeshBuilder(160000);
+  const halfX = WORLD_END_X / 2;
+  const halfZ = WORLD_END_Z / 2;
+  const spanX = WORLD_END_X + 2 * WORLD_PAD;
+  const spanZ = WORLD_END_Z + 2 * WORLD_PAD;
+
+  // Large surfaces are built from tiles no longer than FOG_TILE, because the
+  // shader computes fog per vertex: one huge quad takes the fog of its far
+  // corners everywhere, which painted the whole street deck sky blue when
+  // looking down the long axis of the island.
+  const tiledPlane = (cx, cz, w, d, tile, color, y) => {
+    const countX = Math.ceil(w / tile);
+    const countZ = Math.ceil(d / tile);
+    for (let i = 0; i < countX; i++) {
+      for (let j = 0; j < countZ; j++) {
+        addPlane(mesh, cx - w / 2 + (i + 0.5) * w / countX, cz - d / 2 + (j + 0.5) * d / countZ, w / countX, d / countZ, color, y);
+      }
+    }
+  };
+  // An axis-aligned box from (x0, z0) to (x1, z1), cut into tiles along its long side.
+  const tiledBox = (x0, z0, x1, z1, y, h, color) => {
+    const alongX = x1 - x0 >= z1 - z0;
+    const count = Math.ceil((alongX ? x1 - x0 : z1 - z0) / FOG_TILE);
+    for (let i = 0; i < count; i++) {
+      const a = (i + 0.5) / count;
+      if (alongX) addBox(mesh, x0 + (x1 - x0) * a, y, (z0 + z1) / 2, (x1 - x0) / count, h, z1 - z0, color);
+      else addBox(mesh, (x0 + x1) / 2, y, z0 + (z1 - z0) * a, x1 - x0, h, (z1 - z0) / count, color);
+    }
+  };
+
+  // Vast deep ocean & shallower turquoise reef around the island
+  // The ocean reaches past the satellite camera's farthest view at top speed.
+  tiledPlane(halfX, halfZ, 6000, 6000, 200, PALETTE.oceanDeep, WATER_Y - OCEAN_PLANE_DROP);
+  tiledPlane(halfX, halfZ, spanX + 115, spanZ + 115, FOG_TILE, PALETTE.oceanShallow, WATER_Y);
+
+  // Coast, outward from the deck edge: the parapet, a seawall face straight
+  // down to the sand, then a beach sloping evenly into the water. The flat
+  // stepped shelves this replaced never met the water and looked fake.
+  const lowX = -WORLD_PAD;
+  const lowZ = -WORLD_PAD;
+  const highX = WORLD_END_X + WORLD_PAD;
+  const highZ = WORLD_END_Z + WORLD_PAD;
+  const sandBase = SAND_END_Y - 0.4;
+  // Each side is a row of wedges, high at the wall and low at the sea,
+  // exactly as long as the wall; the corners are filled by quarter fans.
+  const sideWedges = (outFrom, outTo, color) => {
+    const yFrom = sandHeightAt(outFrom) - sandBase;
+    const yTo = sandHeightAt(outTo) - sandBase;
+    const depth = outTo - outFrom;
+    const middle = (outFrom + outTo) / 2;
+    const lengthX = spanX + 2 * COAST_WALL_OUT;
+    const lengthZ = spanZ + 2 * COAST_WALL_OUT;
+    // Local +z points out to sea; local +x runs along the wall as (cos a, -sin a).
+    for (const [x, z, length, angle] of [
+      [halfX, lowZ - middle, lengthX, Math.PI],
+      [halfX, highZ + middle, lengthX, 0],
+      [lowX - middle, halfZ, lengthZ, -Math.PI / 2],
+      [highX + middle, halfZ, lengthZ, Math.PI / 2],
+    ]) {
+      const count = Math.ceil(length / FOG_TILE);
+      const piece = length / count;
+      for (let i = 0; i < count; i++) {
+        const along = -length / 2 + (i + 0.5) * piece;
+        addTaperBox(mesh, x + along * Math.cos(angle), sandBase, z - along * Math.sin(angle),
+          piece, piece, yFrom, yTo, depth, color, angle);
+      }
+    }
+  };
+  // One sand color over the whole slope: a darker wet band read as a step
+  // down, a false depth cue.
+  sideWedges(COAST_WALL_OUT, SAND_END_OUT, PALETTE.sand);
+
+  // Corner fans: around each outer wall corner, the sand height depends on
+  // the straight-line distance from that corner, so the beach rounds the corner.
+  const upTri = (ax, ay, az, bx, by, bz, cx, cy, cz, color) => {
+    // Order the corners so the triangle faces up (+y), because faces are culled.
+    const facesUp = (bz - az) * (cx - ax) - (bx - ax) * (cz - az) > 0;
+    if (facesUp) pushTri(mesh, ax, ay, az, bx, by, bz, cx, cy, cz, color[0], color[1], color[2]);
+    else pushTri(mesh, ax, ay, az, cx, cy, cz, bx, by, bz, color[0], color[1], color[2]);
+  };
+  const FAN_STEPS = 8;
+  // Box tops get the top-face shade, so the fans use it too to match the wedges.
+  const fanSand = PALETTE.sand.map(channel => Math.min(1, channel * FACE_SHADE[0]));
+  const rings = [[0, SAND_END_OUT - COAST_WALL_OUT, fanSand]];
+  for (const [cornerX, cornerZ, startAngle] of [
+    [lowX - COAST_WALL_OUT, lowZ - COAST_WALL_OUT, Math.PI],
+    [highX + COAST_WALL_OUT, lowZ - COAST_WALL_OUT, -Math.PI / 2],
+    [highX + COAST_WALL_OUT, highZ + COAST_WALL_OUT, 0],
+    [lowX - COAST_WALL_OUT, highZ + COAST_WALL_OUT, Math.PI / 2],
+  ]) {
+    for (let step = 0; step < FAN_STEPS; step++) {
+      const a0 = startAngle + (step / FAN_STEPS) * Math.PI / 2;
+      const a1 = startAngle + ((step + 1) / FAN_STEPS) * Math.PI / 2;
+      for (const [r0, r1, color] of rings) {
+        const y0 = sandHeightAt(COAST_WALL_OUT + r0);
+        const y1 = sandHeightAt(COAST_WALL_OUT + r1);
+        const p = (r, a) => [cornerX + r * Math.cos(a), cornerZ + r * Math.sin(a)];
+        const [x00, z00] = p(r0, a0), [x01, z01] = p(r0, a1), [x10, z10] = p(r1, a0), [x11, z11] = p(r1, a1);
+        upTri(x00, y0, z00, x10, y1, z10, x11, y1, z11, color);
+        if (r0 > 0) upTri(x00, y0, z00, x11, y1, z11, x01, y0, z01, color);
+      }
+    }
+  }
+
+  // Seawall faces from the sand up to just below the y=0 asphalt (no Z-fighting),
+  // and the low parapet above them. The parapet starts at the seawall top, below
+  // the asphalt, so no gap shows between them.
+  const wallOut = COAST_WALL_OUT;
+  for (const [y, h] of [[sandBase, -0.12 - sandBase], [-0.12, 0.84]]) {
+    tiledBox(lowX - wallOut, lowZ - wallOut, highX + wallOut, lowZ, y, h, PALETTE.seawall);
+    tiledBox(lowX - wallOut, highZ, highX + wallOut, highZ + wallOut, y, h, PALETTE.seawall);
+    tiledBox(lowX - wallOut, lowZ, lowX, highZ, y, h, PALETTE.seawall);
+    tiledBox(highX, lowZ, highX + wallOut, highZ, y, h, PALETTE.seawall);
+  }
+
+  // Main island asphalt deck
+  tiledPlane(halfX, halfZ, spanX, spanZ, FOG_TILE, PALETTE.asphalt, 0);
+
+  // Beach trees scattered on the dry sand, standing on the slope
+  for (let i = 0; i < 36; i++) {
+    const side = i % 4;
+    const alongSpan = side < 2 ? spanZ : spanX;
+    const along = rand() * (alongSpan + 16) - WORLD_PAD - 8;
+    const out = 4 + rand() * 9;
+    const tx = side === 0 ? -WORLD_PAD - out : side === 1 ? WORLD_END_X + WORLD_PAD + out : along;
+    const tz = side === 2 ? -WORLD_PAD - out : side === 3 ? WORLD_END_Z + WORLD_PAD + out : along;
+    addTree(mesh, tx, sandHeightAt(out), tz, 0.9 + rand() * 0.45);
+  }
+
+  // Small offshore sandy islets for horizon depth
+  const islets = [
+    // Each islet sits 10 to 30 m of water beyond the end of the island's sand.
+    [-75, -70, 42, 34],
+    [WORLD_END_X + 80, 120, 56, 40],
+    [160, WORLD_END_Z + 85, 64, 36],
+    [-75, WORLD_END_Z + 60, 48, 44],
+    [WORLD_END_X + 80, -70, 38, 52],
+  ];
+  for (const [ix, iz, iw, id] of islets) {
+    addPlane(mesh, ix, iz, iw + 28, id + 28, PALETTE.oceanShallow, WATER_Y);
+    addBox(mesh, ix, WATER_Y - 0.2, iz, iw, 1.35, id, PALETTE.sand);
+    addBox(mesh, ix, WATER_Y + 1.0, iz, iw * 0.62, 1.1, id * 0.62, PALETTE.grass);
+    for (let t = 0; t < 4; t++) {
+      addTree(mesh, ix + (rand() - 0.5) * iw * 0.45, WATER_Y + 2.05, iz + (rand() - 0.5) * id * 0.45, 1.1);
+    }
+  }
+
+  // Road dashes & crosswalks: roads along z (fixed x), then roads along x (fixed z)
+  for (let i = 0; i <= GRID_COLS; i++) {
+    for (let j = 0; j < GRID_ROWS; j++) {
+      const road = i * BLOCK_STEP;
+      const seg = j * BLOCK_STEP;
+      for (let d = 15; d < 66; d += 8) addPlane(mesh, road, seg + d, 0.17, 3.8, PALETTE.yellow);
+      for (let d = -5; d <= 5; d += 2) {
+        for (const offset of [seg + 8.8, seg + BLOCK_STEP - 8.8]) {
+          addPlane(mesh, road + d, offset, 0.87, 2.5, PALETTE.sidewalk, 0.045);
+        }
+      }
+    }
+  }
+  for (let i = 0; i <= GRID_ROWS; i++) {
+    for (let j = 0; j < GRID_COLS; j++) {
+      const road = i * BLOCK_STEP;
+      const seg = j * BLOCK_STEP;
+      for (let d = 15; d < 66; d += 8) addPlane(mesh, seg + d, road, 3.8, 0.17, PALETTE.yellow);
+      for (let d = -5; d <= 5; d += 2) {
+        for (const offset of [seg + 8.8, seg + BLOCK_STEP - 8.8]) {
+          addPlane(mesh, offset, road + d, 2.5, 0.87, PALETTE.sidewalk, 0.045);
+        }
+      }
+    }
+  }
+
+  // City blocks (parks & buildings)
+  const blockWidth = BLOCK_STEP - 2 * WORLD_PAD;
+  for (let row = 0; row < GRID_ROWS; row++) {
+    for (let col = 0; col < GRID_COLS; col++) {
+      const cx = col * BLOCK_STEP + BLOCK_STEP / 2;
+      const cz = row * BLOCK_STEP + BLOCK_STEP / 2;
+      const isPark = (col * 3 + row * 2) % 8 === 4;
+      const cellBuildings = buildingGrid[row * GRID_COLS + col];
+
+
+      addBox(mesh, cx, 0, cz, blockWidth, 0.18, blockWidth, PALETTE.sidewalk);
+
+      if (isPark) {
+        addPlane(mesh, cx, cz, 43, 43, PALETTE.grass, 0.21);
+        addPlane(mesh, cx, cz, 2.4, 45, PALETTE.sidewalk, 0.23);
+        addPlane(mesh, cx, cz, 45, 2.4, PALETTE.sidewalk, 0.23);
+        for (let i = 0; i < 12; i++) {
+          const tx = cx + (rand() - 0.5) * 41;
+          const tz = cz + (rand() - 0.5) * 41;
+          if (Math.abs(tx - cx) < 2 || Math.abs(tz - cz) < 2) continue;
+          addTree(mesh, tx, 0.18, tz, 1);
+        }
+      } else {
+        // Downtown is the middle of the island, about 3 blocks deep from the center.
+        const isDowntown = Math.abs(col - (GRID_COLS - 1) / 2) < 1.6 && Math.abs(row - (GRID_ROWS - 1) / 2) < 1.6;
+        const narrowAlley = (col + 3 * row) % 4 === 0;
+        for (const dx of [-11.5, 11.5]) {
+          for (const dz of [-11.5, 11.5]) {
+            if (rand() < 0.12) continue;
+            const w = 14 + rand() * 6;
+            // Half of the sedan's 2.08 m body width, measured wall to wall.
+            const bx = cx + (narrowAlley ? Math.sign(dx) * (w / 2 + 0.52) : dx);
+            const d = 14 + rand() * 6;
+            const bz = cz + (narrowAlley ? Math.sign(dz) * (d / 2 + 0.52) : dz);
+            const h = 5 + rand() * 10 + (isDowntown ? rand() * 18 : rand() * 5);
+            const wallColor = pick(PALETTE.buildings);
+
+            cellBuildings.push({ x: bx - w / 2, z: bz - d / 2, w, d, h });
+            addPlane(mesh, bx + 1.7, bz + 1.8, w + 2.3, d + 2.3, shade(PALETTE.sidewalk, 0.77), 0.205);
+            addBox(mesh, bx, 0.21, bz, w, h, d, wallColor);
+            addBox(mesh, bx, h + 0.21, bz, w + 0.35, 0.28, d + 0.35, shade(wallColor, 1.14));
+            addBox(mesh, bx + w * 0.2, h + 0.49, bz - d * 0.16, 2.7, 1.05, 2.9, shade(wallColor, 0.78));
+
+            for (let y = 1.45; y < h - 1; y += 2.35) {
+              for (let u = -w / 2 + 1.7; u < w / 2 - 1; u += 2.7) {
+                for (const s of [-1, 1]) {
+                  addWindowZ(mesh, bx + u, y, bz + s * (d / 2 + 0.06), 1.4, 1.03, s, rand() < 0.24 ? PALETTE.lit : PALETTE.glass);
+                }
+              }
+              for (let v = -d / 2 + 1.7; v < d / 2 - 1; v += 2.7) {
+                for (const s of [-1, 1]) {
+                  addWindowX(mesh, bx + s * (w / 2 + 0.06), y, bz + v, 1.4, 1.03, s, rand() < 0.24 ? PALETTE.lit : PALETTE.glass);
+                }
+              }
+            }
+          }
+        }
+      }
+
+      // Corner streetlamps
+      for (const [sx, sz] of [[-1, -1], [1, 1]]) {
+        const lx = cx + sx * 23;
+        const lz = cz + sz * 23;
+        addBox(mesh, lx, 0.18, lz, 0.14, 4, 0.14, PALETTE.dark);
+        addBox(mesh, lx, 4.18, lz, 1.6, 0.14, 0.24, PALETTE.glass);
+        addBox(mesh, lx + sx * 0.48, 4.08, lz, 0.51, 0.09, 0.26, PALETTE.lit);
+      }
+    }
+  }
+
+  // Drifting sky clouds
+  clouds.length = 0;
+  for (let i = 0; i < 38; i++) {
+    const puffs = [];
+    const puffCount = 2 + Math.floor(rand() * 3);
+    for (let p = 0; p < puffCount; p++) {
+      puffs.push({
+        dx: (p - (puffCount - 1) / 2) * (12 + rand() * 8),
+        dy: (rand() - 0.5) * 3.5,
+        dz: (rand() - 0.5) * 12,
+        w: 18 + rand() * 20,
+        h: 4.5 + rand() * 4.5,
+        d: 14 + rand() * 16,
+      });
+    }
+    clouds.push({
+      x: rand() * 1200 - 340,
+      y: 86 + rand() * 42,
+      z: rand() * 1200 - 340,
+      speed: 2.2 + rand() * 3.4,
+      puffs,
+    });
+  }
+
+
+  return mesh;
+}
+
+
+// ============================================================================
+// Car Radio: a new procedural tune each time the player enters a car
+// ============================================================================
+
+const RADIO_VOLUME = 0.6;
+const RADIO_LOOKAHEAD_SECONDS = 0.25;
+const RADIO_STEPS_PER_BAR = 8;
+const RADIO_BARS = 4;
+const RADIO_SCALES = {
+  major: [0, 2, 4, 5, 7, 9, 11],
+  minor: [0, 2, 3, 5, 7, 8, 10],
+};
+// Chord roots as 0-based scale degrees, one chord per bar. These are common
+// pop progressions, chosen because a familiar progression makes a short loop
+// sound catchy.
+const RADIO_PROGRESSIONS = {
+  major: [[0, 4, 5, 3], [5, 3, 0, 4], [0, 5, 3, 4], [0, 3, 4, 3]],
+  minor: [[0, 5, 2, 6], [0, 6, 5, 6], [0, 3, 6, 4]],
+};
+const RADIO_CHORD_TONES = [0, 2, 4];
+const RADIO_BASS_PATTERNS = [[0, 4], [0, 2, 4, 6], [0, 3, 4, 6], [0, 3, 6]];
+const RADIO_KICK_PATTERNS = [[0, 4], [0, 3, 4], [0, 4, 7], [0, 2, 4, 6]];
+const RADIO_LEAD_TYPES = ['square', 'triangle', 'sawtooth'];
+const RADIO_BASS_TYPES = ['triangle', 'sawtooth'];
+
+const pickRandom = list => list[Math.floor(Math.random() * list.length)];
+const midiToHz = midi => 440 * 2 ** ((midi - 69) / 12);
+
+function scaleDegreeToMidi(scale, rootMidi, degree) {
+  const octave = Math.floor(degree / scale.length);
+  const index = degree - octave * scale.length;
+  return rootMidi + octave * 12 + scale[index];
+}
+
+// A one-bar motif of scale-degree offsets from the bar's chord root. Strong
+// beats land on chord tones so the melody fits every chord it is moved onto.
+function makeRadioMotif() {
+  const motif = [];
+  let offset = pickRandom(RADIO_CHORD_TONES);
+  for (let step = 0; step < RADIO_STEPS_PER_BAR; step++) {
+    const onsetChance = step === 0 ? 1 : step % 2 === 0 ? 0.75 : 0.4;
+    if (Math.random() >= onsetChance) { motif.push(null); continue; }
+    if (step > 0) offset = clamp(offset + pickRandom([-2, -1, -1, 1, 1, 2]), -2, 7);
+    if (step === 4) offset = RADIO_CHORD_TONES.reduce((best, tone) => Math.abs(tone - offset) < Math.abs(best - offset) ? tone : best);
+    motif.push(offset);
+  }
+  return motif;
+}
+
+// Builds a 4-bar loop in A A A' A form: the repeated motif is the hook, and
+// the varied third bar keeps the loop from sounding mechanical.
+function makeRadioTune() {
+  const mode = Math.random() < 0.6 ? 'major' : 'minor';
+  const scale = RADIO_SCALES[mode];
+  const progression = pickRandom(RADIO_PROGRESSIONS[mode]);
+  const rootMidi = 57 + Math.floor(Math.random() * 8);
+  const bpm = 100 + Math.floor(Math.random() * 36);
+  const motif = makeRadioMotif();
+  const variation = makeRadioMotif();
+  const variedMotif = motif.slice(0, RADIO_STEPS_PER_BAR / 2).concat(variation.slice(RADIO_STEPS_PER_BAR / 2));
+  const bassSteps = pickRandom(RADIO_BASS_PATTERNS);
+  const kickSteps = pickRandom(RADIO_KICK_PATTERNS);
+  const offbeatHats = Math.random() < 0.5;
+
+  const steps = [];
+  for (let bar = 0; bar < RADIO_BARS; bar++) {
+    const chordDegree = progression[bar];
+    const barMotif = bar === 2 ? variedMotif : motif;
+    for (let step = 0; step < RADIO_STEPS_PER_BAR; step++) {
+      const offset = barMotif[step];
+      let leadLength = 1;
+      while (step + leadLength < RADIO_STEPS_PER_BAR && leadLength < 2 && barMotif[step + leadLength] === null) leadLength++;
+      steps.push({
+        leadMidi: offset === null ? null : scaleDegreeToMidi(scale, rootMidi + 12, chordDegree + offset),
+        leadSteps: leadLength,
+        bassMidi: bassSteps.includes(step) ? scaleDegreeToMidi(scale, rootMidi - 24, chordDegree) : null,
+        chordMidis: [],
+        kick: kickSteps.includes(step),
+        snare: step === 2 || step === 6,
+        rim: false,
+        hat: offbeatHats ? step % 2 === 1 : true,
+      });
+    }
+  }
+  return {
+    stepSeconds: 60 / bpm / 2,
+    steps,
+    leadType: pickRandom(RADIO_LEAD_TYPES),
+    leadCutoffHz: 1800 + Math.random() * 1400,
+    bassType: pickRandom(RADIO_BASS_TYPES),
+  };
+}
+
+// The police car plays original reggae in the style of a cop-show theme:
+// a minor key, a slow tempo, chord stabs (the skank) on the off-beats, a
+// syncopated bass line, and a one-drop beat with kick and rim on beat 3.
+// Each tune is generated, so it copies no existing song's melody.
+const POLICE_RADIO_PROGRESSIONS = [[0, 3, 0, 3], [0, 6, 0, 6], [0, 3, 6, 4], [0, 5, 6, 0]];
+const POLICE_RADIO_SKANK_PATTERNS = [[2, 6], [1, 3, 5, 7]];
+// Each bass bar is a list of [step, scale-degree offset from the chord root].
+const POLICE_RADIO_BASS_LINES = [
+  [[0, 0], [3, 0], [4, 4], [6, 2]],
+  [[0, 0], [2, 7], [3, 4], [6, -1]],
+  [[0, 0], [3, 2], [5, 4], [6, 0]],
+];
+
+function makePoliceRadioTune() {
+  const scale = RADIO_SCALES.minor;
+  const progression = pickRandom(POLICE_RADIO_PROGRESSIONS);
+  const rootMidi = 55 + Math.floor(Math.random() * 8);
+  const bpm = 88 + Math.floor(Math.random() * 14);
+  const motif = makeRadioMotif().map((offset, step) => step === 0 || Math.random() < 0.6 ? offset : null);
+  const skankSteps = pickRandom(POLICE_RADIO_SKANK_PATTERNS);
+  const bassLine = pickRandom(POLICE_RADIO_BASS_LINES);
+  const steppersKick = Math.random() < 0.4;
+
+  const steps = [];
+  for (let bar = 0; bar < RADIO_BARS; bar++) {
+    const chordDegree = progression[bar];
+    // The horn line answers on alternate bars, leaving room for the bass.
+    const barMotif = bar % 2 === 0 ? motif : [];
+    for (let step = 0; step < RADIO_STEPS_PER_BAR; step++) {
+      const offset = barMotif[step] ?? null;
+      const bassNote = bassLine.find(([bassStep]) => bassStep === step);
+      steps.push({
+        leadMidi: offset === null ? null : scaleDegreeToMidi(scale, rootMidi + 12, chordDegree + offset),
+        leadSteps: 2,
+        bassMidi: bassNote ? scaleDegreeToMidi(scale, rootMidi - 24, chordDegree + bassNote[1]) : null,
+        chordMidis: skankSteps.includes(step)
+          ? RADIO_CHORD_TONES.map(tone => scaleDegreeToMidi(scale, rootMidi, chordDegree + tone))
+          : [],
+        kick: step === 4 || (steppersKick && step === 0),
+        snare: false,
+        rim: step === 4,
+        hat: true,
+      });
+    }
+  }
+  return {
+    stepSeconds: 60 / bpm / 2,
+    steps,
+    leadType: 'sawtooth',
+    leadCutoffHz: 1500,
+    bassType: 'triangle',
+  };
+}
+
+// ============================================================================
+// Procedural Web Audio Engine
+// ============================================================================
+
+const sound = {
+  ctx: null,
+  master: null,
+  musicBus: null,
+  noise: null,
+  engine: null,
+  siren: null,
+  muted: false,
+  nextStepAt: 0,
+  nextCrashAt: 0,
+  radio: null,
+  radioCar: null,
+  radioStep: 0,
+  radioNextTime: 0,
+
+  activate() {
+    try {
+      if (!this.ctx) {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtx) return;
+
+        const ctx = new AudioCtx();
+        const master = ctx.createGain();
+        master.gain.value = 0;
+        master.connect(ctx.destination);
+
+        const makeLoop = (type, freq, cutoff) => {
+          const osc = ctx.createOscillator();
+          const filter = ctx.createBiquadFilter();
+          const gain = ctx.createGain();
+          osc.type = type;
+          osc.frequency.value = freq;
+          filter.type = 'lowpass';
+          filter.frequency.value = cutoff;
+          gain.gain.value = 0;
+          osc.connect(filter);
+          filter.connect(gain);
+          gain.connect(master);
+          osc.start();
+          return { osc, filter, gain };
+        };
+
+        const noise = ctx.createBuffer(1, Math.round(ctx.sampleRate * 0.28), ctx.sampleRate);
+        const samples = noise.getChannelData(0);
+        for (let i = 0; i < samples.length; i++) samples[i] = Math.random() * 2 - 1;
+
+        const musicBus = ctx.createGain();
+        musicBus.gain.value = 0;
+        musicBus.connect(master);
+
+        this.ctx = ctx;
+        this.master = master;
+        this.musicBus = musicBus;
+        this.noise = noise;
+        this.engine = makeLoop('sawtooth', 48, 210);
+        this.siren = makeLoop('triangle', 700, 1900);
+      }
+      if (this.ctx.state === 'suspended') {
+        this.ctx.resume().catch(() => {});
+      }
+    } catch (_) {
+      // Keep the game playable if audio cannot initialize.
+    }
+  },
+
+  toggleMute() {
+    this.muted = !this.muted;
+    $('sound-state').textContent = this.muted ? 'unmute' : 'mute';
+    if (!this.muted) this.activate();
+    this.update();
+  },
+
+  isReady() {
+    return Boolean(this.ctx && !this.muted && this.ctx.state === 'running');
+  },
+
+  tone(startHz, endHz, duration, volume, delay = 0, type = 'sine') {
+    if (!this.isReady()) return;
+    const t = this.ctx.currentTime + delay;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(startHz, t);
+    osc.frequency.exponentialRampToValueAtTime(endHz, t + duration);
+    gain.gain.setValueAtTime(0.0001, t);
+    gain.gain.exponentialRampToValueAtTime(volume, t + 0.012);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t + duration);
+    osc.connect(gain);
+    gain.connect(this.master);
+    osc.onended = () => { osc.disconnect(); gain.disconnect(); };
+    osc.start(t);
+    osc.stop(t + duration + 0.01);
+  },
+
+  noiseBurst(cutoffHz, duration, volume, delay = 0) {
+    if (!this.isReady()) return;
+    const t = this.ctx.currentTime + delay;
+    const src = this.ctx.createBufferSource();
+    const filter = this.ctx.createBiquadFilter();
+    const gain = this.ctx.createGain();
+    src.buffer = this.noise;
+    filter.type = 'lowpass';
+    filter.frequency.value = cutoffHz;
+    gain.gain.setValueAtTime(volume, t);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t + duration);
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.master);
+    src.onended = () => { src.disconnect(); filter.disconnect(); gain.disconnect(); };
+    src.start(t, Math.random() * 0.035);
+    src.stop(t + duration);
+  },
+
+  crash(now, speed, metallic = true) {
+    if (now < this.nextCrashAt || !this.isReady()) return;
+    const hard = metallic && speed >= WRECK_IMPACT;
+    this.nextCrashAt = now + (hard ? 0.55 : 0.23);
+    const strength = clamp(speed / 30, 0.18, 1);
+    if (!hard) {
+      this.noiseBurst(metallic ? 1500 : 440, 0.14, 0.14 + 0.24 * strength);
+      return;
+    }
+
+    // One dry impact: sharp onset, crushed-metal texture, then a short scrape.
+    const { ctx } = this;
+    const rate = ctx.sampleRate;
+    const duration = 0.48 + 0.20 * strength;
+    const buffer = ctx.createBuffer(1, Math.ceil(rate * duration), rate);
+    const out = buffer.getChannelData(0);
+    const bassRate = 1 - Math.exp(-TAU * 110 / rate);
+    const midRate = 1 - Math.exp(-TAU * 1800 / rate);
+    let bass = 0, mid = 0;
+    for (let i = 0; i < out.length; i++) {
+      const t = i / rate;
+      const noise = Math.random() * 2 - 1;
+      bass += (noise - bass) * bassRate;
+      mid += (noise - mid) * midRate;
+      const crack = (noise - mid) * 0.65 * Math.exp(-t * 72);
+      const crunch = bass * 2.8 * Math.exp(-t * 16) + (mid - bass) * 0.85 * Math.exp(-t * 11);
+      const scrape = (mid - bass) * 0.50 * Math.min(1, t * 26) * Math.exp(-t * 6);
+      const edge = Math.min(1, t * 1600, (duration - t) * 50);
+      out[i] = clamp((crack + crunch + scrape) * edge * (0.55 + 0.45 * strength), -1, 1);
+    }
+    const src = ctx.createBufferSource();
+    src.buffer = buffer;
+    src.connect(this.master);
+    src.onended = () => src.disconnect();
+    src.start();
+  },
+
+  door(entering) {
+    if (entering) {
+      this.noiseBurst(560, 0.10, 0.16);
+      this.tone(58, 83, 0.22, 0.14, 0.04, 'triangle');
+    } else {
+      this.noiseBurst(480, 0.09, 0.16);
+    }
+  },
+
+  musicNote(hz, t, duration, volume, type, cutoffHz) {
+    const osc = this.ctx.createOscillator();
+    const filter = this.ctx.createBiquadFilter();
+    const gain = this.ctx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(hz, t);
+    filter.type = 'lowpass';
+    filter.frequency.value = cutoffHz;
+    gain.gain.setValueAtTime(0.0001, t);
+    gain.gain.exponentialRampToValueAtTime(volume, t + 0.01);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t + duration);
+    osc.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.musicBus);
+    osc.onended = () => { osc.disconnect(); filter.disconnect(); gain.disconnect(); };
+    osc.start(t);
+    osc.stop(t + duration + 0.01);
+  },
+
+  musicNoise(filterType, cutoffHz, t, duration, volume) {
+    const src = this.ctx.createBufferSource();
+    const filter = this.ctx.createBiquadFilter();
+    const gain = this.ctx.createGain();
+    src.buffer = this.noise;
+    filter.type = filterType;
+    filter.frequency.value = cutoffHz;
+    gain.gain.setValueAtTime(volume, t);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t + duration);
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.musicBus);
+    src.onended = () => { src.disconnect(); filter.disconnect(); gain.disconnect(); };
+    src.start(t, Math.random() * 0.035);
+    src.stop(t + duration);
+  },
+
+  playRadioStep(step, t) {
+    const tune = this.radio;
+    if (step.leadMidi !== null) {
+      this.musicNote(midiToHz(step.leadMidi), t, tune.stepSeconds * step.leadSteps * 0.95, 0.07, tune.leadType, tune.leadCutoffHz);
+    }
+    if (step.bassMidi !== null) {
+      this.musicNote(midiToHz(step.bassMidi), t, tune.stepSeconds * 1.8, 0.11, tune.bassType, 520);
+    }
+    if (step.kick) {
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.frequency.setValueAtTime(130, t);
+      osc.frequency.exponentialRampToValueAtTime(42, t + 0.16);
+      gain.gain.setValueAtTime(0.22, t);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.2);
+      osc.connect(gain);
+      gain.connect(this.musicBus);
+      osc.onended = () => { osc.disconnect(); gain.disconnect(); };
+      osc.start(t);
+      osc.stop(t + 0.21);
+    }
+    for (const midi of step.chordMidis) {
+      this.musicNote(midiToHz(midi), t, 0.12, 0.035, 'square', 2200);
+    }
+    if (step.snare) this.musicNoise('bandpass', 1900, t, 0.13, 0.12);
+    if (step.rim) this.musicNoise('bandpass', 3200, t, 0.05, 0.10);
+    if (step.hat) this.musicNoise('highpass', 7000, t, 0.04, 0.045);
+  },
+
+  // Schedules radio steps slightly ahead of the audio clock, because frame
+  // timing jitters too much to start notes on time from the frame loop.
+  scheduleRadio(now) {
+    if (this.radioNextTime < now) this.radioNextTime = now + 0.05;
+    while (this.radioNextTime < now + RADIO_LOOKAHEAD_SECONDS) {
+      this.playRadioStep(this.radio.steps[this.radioStep], this.radioNextTime);
+      this.radioStep = (this.radioStep + 1) % this.radio.steps.length;
+      this.radioNextTime += this.radio.stepSeconds;
+    }
+  },
+
+  cue(kind) {
+    if (kind === 'checkpoint') {
+      this.tone(590, 640, 0.11, 0.15);
+      this.tone(790, 850, 0.16, 0.15, 0.10);
+    } else if (kind === 'complete') {
+      [523, 659, 784, 1047].forEach((hz, i) => this.tone(hz, hz, 0.24, 0.15, i * 0.10, 'triangle'));
+    } else if (kind === 'start') {
+      this.tone(440, 480, 0.13, 0.16);
+      this.tone(659, 700, 0.19, 0.17, 0.12);
+    } else if (kind === 'fail') {
+      this.tone(315, 235, 0.17, 0.18, 0, 'triangle');
+      this.tone(215, 120, 0.29, 0.17, 0.16, 'triangle');
+    } else if (kind === 'arrest') {
+      this.tone(105, 32, 0.65, 0.22, 0, 'sine');
+      this.tone(196, 82, 0.9, 0.14, 0.12, 'triangle');
+    } else if (kind === 'escaped') {
+      this.tone(650, 490, 0.18, 0.13);
+    }
+  },
+
+  update() {
+    if (!this.ctx || this.ctx.state !== 'running') return;
+    const t = this.ctx.currentTime;
+    const active = !this.muted && !game.paused && !document.hidden && document.hasFocus();
+    const ramp = (param, val) => param.setTargetAtTime(val, t, 0.045);
+
+    ramp(this.master.gain, active ? 0.45 : 0);
+
+    // Comparing cars here, instead of hooking each place that sets game.car,
+    // catches every way of entering or leaving a car: exit, wreck, arrest, restart.
+    // A wrecked car's radio and engine are dead.
+    const runningCar = game.car && game.car.kind !== 'wreck' ? game.car : null;
+    if (runningCar !== this.radioCar) {
+      this.radioCar = runningCar;
+      this.radio = !runningCar ? null
+        : game.policeFleet.includes(runningCar) ? makePoliceRadioTune()
+        : makeRadioTune();
+      this.radioStep = 0;
+      this.radioNextTime = 0;
+    }
+    ramp(this.musicBus.gain, active && this.radio ? RADIO_VOLUME : 0);
+    if (active && this.radio) this.scheduleRadio(t);
+
+    const speed = game.car ? Math.abs(game.car.v) : 0;
+    const throttle = keys.has('w') || keys.has('arrowup');
+    ramp(this.engine.osc.frequency, 43 + speed * 2.35 + (throttle ? 12 : 0));
+    ramp(this.engine.filter.frequency, 180 + speed * 17 + (throttle ? 140 : 0));
+    ramp(this.engine.gain.gain, active && runningCar ? 0.11 + speed * 0.002 : 0);
+
+    const actor = getActor();
+    let nearestCop = game.car && game.policeFleet.includes(game.car) ? 0 : Infinity;
+    for (const cop of game.cops) {
+      nearestCop = Math.min(nearestCop, dist2D(cop, actor));
+    }
+    ramp(this.siren.osc.frequency, 737 + 262 * Math.sin(t * 5.5));
+    ramp(this.siren.gain.gain, active ? 0.15 * clamp(1 - nearestCop / 105, 0, 1) ** 1.5 : 0);
+
+    if (active && !game.car && game.player.moving && game.time >= this.nextStepAt) {
+      this.nextStepAt = game.time + (keys.has('shift') ? 0.24 : 0.38);
+      this.noiseBurst(390 + Math.random() * 270, 0.073, 0.13);
+    }
+  },
+};
+
+// ============================================================================
+// Game State, Spatial Queries & Setup
+// ============================================================================
+
+const keys = new Set();
+// steerActive is false until the mouse moves, and a steering key sets it
+// false again, so that a resting cursor off center does not fight keyboard
+// steering.
+const driveMouse = { actor: null, buttons: 0, steer: 0, steerActive: false };
+function clearDriveMouse() {
+  Object.assign(driveMouse, { actor: null, buttons: 0, steer: 0, steerActive: false });
+}
+const mouseSteer = () => driveMouse.steerActive ? driveMouse.steer : 0;
+const STEER_KEYS = new Set(['a', 'd', 'arrowleft', 'arrowright']);
+
+function syncMouseActor() {
+  const actor = getActor();
+  if (driveMouse.actor !== actor) {
+    clearDriveMouse();
+    driveMouse.actor = actor;
+  }
+}
+
+const perf = {
+  fps: 60,
+  displayFps: 60,
+  frames: 0,
+  sampleTime: 0,
+  cullDist: 190,
+  cloudDist: 650,
+  dprCap: 1.5,
+
+  tick(rawDt) {
+    if (rawDt <= 0 || rawDt > 1) return;
+    this.frames++;
+    this.sampleTime += rawDt;
+    if (this.sampleTime < 0.4) return;
+
+    const measured = this.frames / this.sampleTime;
+    this.fps = lerp(this.fps, measured, 0.5);
+    this.displayFps = Math.round(this.fps);
+    this.frames = 0;
+    this.sampleTime = 0;
+
+    if (game.paused || document.hidden) return;
+    if (this.fps < 30) {
+      this.cullDist = Math.max(70, this.cullDist - 22);
+      this.cloudDist = Math.max(240, this.cloudDist - 65);
+      if (this.cullDist <= 115) {
+        this.dprCap = Math.max(0.75, +(this.dprCap - 0.15).toFixed(2));
+      }
+    } else if (this.fps > 38) {
+      this.cullDist = Math.min(360, this.cullDist + 16);
+      this.cloudDist = Math.min(760, this.cloudDist + 45);
+      if (this.cullDist >= 220) {
+        this.dprCap = Math.min(1.75, +(this.dprCap + 0.1).toFixed(2));
+      }
+    }
+  },
+};
+
+const hudEls = {
+  arrow: $('arrow'),
+  job: $('job'),
+  stats: $('stats'),
+  msg: $('msg'),
+  steer: $('steer'),
+  steerTrack: $('steer-track'),
+  steerDot: $('steer-dot'),
+};
+const hudCache = { job: '', stats: '', msg: null, steerWheel: null };
+
+const game = {
+  player: null,
+  car: null,
+  cars: [],
+  peds: [],
+  cops: [],
+  policeFleet: [],
+  mission: null,
+  stage: -1,
+  timer: 0,
+  cash: 0,
+  heat: 0,
+  unseenTime: 0,
+  copCooldown: 0,
+  crashCooldown: 0,
+  time: 0,
+  note: '',
+  noteUntil: 0,
+  paused: false,
+  interactQueued: false,
+  camYaw: 0,
+  camOrbit: 0,
+  camDragging: false,
+  camSatellite: false,
+  demo: false,
+  camEye: null,
+};
+
+const getActor = () => game.car || game.player;
+const getMissionTarget = () =>
+  game.stage < 0 ? game.mission.start : game.mission.stops[game.stage];
+
+function makeCar(x, z, a, color, kind, slick = false) {
+  return { x, z, a, color, kind, slick, v: 0, cruise: 0 };
+}
+
+function say(text, duration = 3.2, cue = null) {
+  game.note = text;
+  game.noteUntil = game.time + duration;
+  if (cue) sound.cue(cue);
+}
+
+function addHeat() {
+  // The demo autopilot bumps traffic, but police should not chase it.
+  if (game.demo) return;
+  game.heat = Math.min(3, game.heat + 1);
+  game.unseenTime = 0;
+}
+
+function resetGame() {
+  arrest = null;
+  $('arrest').hidden = true;
+  rngSeed = 12345;
+  game.player = { x: PLAYER_START.x, z: PLAYER_START.z, a: PLAYER_START.a, stride: 0, moving: false };
+  game.car = null;
+  game.cars = [
+    makeCar(STARTER_CAR.x, STARTER_CAR.z, STARTER_CAR.a, PALETTE.mint, 'parked'),
+    makeCar(BLOCK_STEP + PARKED_CORNER_CLEARANCE, BLOCK_STEP - PARKED_CURB_OFFSET, -Math.PI / 2, PALETTE.vehicles[0], 'parked'),
+  ];
+
+  for (let i = 0; i < 28; i++) {
+    const x = (i % GRID_COLS) * BLOCK_STEP + PARKED_CORNER_CLEARANCE + rand() * (BLOCK_STEP - 2 * PARKED_CORNER_CLEARANCE);
+    const z = (1 + Math.floor(i / GRID_COLS) % (GRID_ROWS - 1)) * BLOCK_STEP - PARKED_CURB_OFFSET;
+    game.cars.push(makeCar(x, z, -Math.PI / 2, pick(PALETTE.vehicles), 'parked'));
+  }
+
+  for (let i = 0; i < 54; i++) {
+    const heading = pick([0, Math.PI / 2, Math.PI, -Math.PI / 2]);
+    const vertical = Math.abs(Math.cos(heading)) > 0.5;
+    const road = Math.floor(rand() * ((vertical ? GRID_COLS : GRID_ROWS) + 1)) * BLOCK_STEP;
+    const pos = rand() * (vertical ? WORLD_END_Z : WORLD_END_X);
+    const x = vertical ? road - Math.cos(heading) * 3.4 : pos;
+    const z = vertical ? pos : road + Math.sin(heading) * 3.4;
+    const car = makeCar(x, z, heading, pick(PALETTE.vehicles), 'traffic');
+    car.cruise = 11 + rand() * 8;
+    car.v = car.cruise;
+    if (!game.cars.some(other => dist2D(other, car) < 10)) {
+      game.cars.push(car);
+    }
+  }
+
+  // Guarantee 10% of non-starter cars are slick (randomly selected each run)
+  const pool = game.cars.slice(1);
+  for (let i = pool.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [pool[i], pool[j]] = [pool[j], pool[i]];
+  }
+  const slickCount = Math.max(1, Math.round(pool.length * 0.1));
+  for (let i = 0; i < slickCount; i++) {
+    pool[i].slick = true;
+  }
+
+  game.peds = Array.from({ length: 42 }, () => {
+    const horizontal = rand() < 0.5;
+    // A horizontal walker moves along x on a lane at fixed z, and the reverse.
+    const laneCount = horizontal ? GRID_ROWS : GRID_COLS;
+    const walkCount = horizontal ? GRID_COLS : GRID_ROWS;
+    const lane = (1 + Math.floor(rand() * (laneCount - 1))) * BLOCK_STEP + pick([-13.7, 13.7]);
+    const lo = Math.floor(rand() * walkCount) * BLOCK_STEP + 16;
+    const hi = lo + BLOCK_STEP - 32;
+    const pos = lerp(lo, hi, rand());
+    return {
+      x: horizontal ? pos : lane,
+      z: horizontal ? lane : pos,
+      horizontal,
+      lo,
+      hi,
+      v: pick([-1, 1]) * (1.8 + rand()),
+      color: pick(PALETTE.vehicles),
+      stride: rand() * TAU,
+      moving: true,
+      a: 0,
+    };
+  });
+
+  game.cops = [];
+  game.policeFleet = [[1,1],[4,1],[7,1],[3,3],[6,3],[9,3],[1,4],[7,4]].map(([x,z]) =>
+    makeCar(x * BLOCK_STEP + 28, z * BLOCK_STEP - PARKED_CURB_OFFSET, -Math.PI / 2, PALETTE.white, 'cop'));
+  game.cars.push(...game.policeFleet);
+  game.mission = generateMission(game.player);
+  game.stage = -1;
+  game.timer = 0;
+  game.cash = 0;
+  game.heat = 0;
+  game.unseenTime = 0;
+  game.copCooldown = 0;
+  game.crashCooldown = 0;
+  game.time = 0;
+  game.paused = false;
+  game.interactQueued = false;
+  game.camYaw = PLAYER_START.a;
+  game.camOrbit = 0;
+  game.camDragging = false;
+  game.camSatellite = false;
+  game.camEye = null;
+
+  sound.nextStepAt = 0;
+  sound.nextCrashAt = 0;
+  keys.clear(); clearDriveMouse();
+  say('Walk to the mint car and press E.', 6);
+}
+
+// O(1) spatial-grid building collision check
+function isSolid(x, z, radius) {
+  if (x < -WORLD_PAD + radius || z < -WORLD_PAD + radius ||
+      x > WORLD_END_X + WORLD_PAD - radius || z > WORLD_END_Z + WORLD_PAD - radius) {
+    return true;
+  }
+  const col = Math.floor(x / BLOCK_STEP);
+  const row = Math.floor(z / BLOCK_STEP);
+  if (col < 0 || col >= GRID_COLS || row < 0 || row >= GRID_ROWS) return false;
+
+  const cell = buildingGrid[row * GRID_COLS + col];
+  for (let i = 0; i < cell.length; i++) {
+    const b = cell[i];
+    if (x > b.x - radius && x < b.x + b.w + radius &&
+        z > b.z - radius && z < b.z + b.d + radius) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function isCameraBlocked(x, y, z) {
+  const col = Math.floor(x / BLOCK_STEP);
+  const row = Math.floor(z / BLOCK_STEP);
+  if (col < 0 || col >= GRID_COLS || row < 0 || row >= GRID_ROWS) return false;
+
+  const cell = buildingGrid[row * GRID_COLS + col];
+  for (let i = 0; i < cell.length; i++) {
+    const b = cell[i];
+    if (y < b.h + 0.85 && x > b.x - 0.45 && x < b.x + b.w + 0.45 &&
+        z > b.z - 0.45 && z < b.z + b.d + 0.45) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function moveWithCollision(entity, dx, dz, radius) {
+  let hit = false;
+  if (!isSolid(entity.x + dx, entity.z, radius)) entity.x += dx;
+  else hit = true;
+  if (!isSolid(entity.x, entity.z + dz, radius)) entity.z += dz;
+  else hit = true;
+  return hit;
+}
+
+function hasLineOfSight(a, b, radius = 1) {
+  const steps = Math.ceil(dist2D(a, b) / 2);
+  for (let i = 1; i <= steps; i++) {
+    const t = i / steps;
+    if (isSolid(lerp(a.x, b.x, t), lerp(a.z, b.z, t), radius)) return false;
+  }
+  return true;
+}
+
+function snapToStreet(pt) {
+  const rx = nearestRoad(pt.x, WORLD_END_X);
+  const rz = nearestRoad(pt.z, WORLD_END_Z);
+  return Math.abs(rx - pt.x) < Math.abs(rz - pt.z) ? { x: rx, z: pt.z } : { x: pt.x, z: rz };
+}
+
+function findWaypoint(from, to) {
+  if (hasLineOfSight(from, to)) return to;
+  const s = snapToStreet(from);
+  const t = snapToStreet(to);
+  const j = { x: nearestRoad(s.x, WORLD_END_X), z: nearestRoad(s.z, WORLD_END_Z) };
+  const k = { x: nearestRoad(t.x, WORLD_END_X), z: nearestRoad(t.z, WORLD_END_Z) };
+  const candidates = [t, k, { x: k.x, z: j.z }, { x: j.x, z: k.z }, j, s];
+  return candidates.find(pt => dist2D(from, pt) > 2 && hasLineOfSight(from, pt)) || j;
+}
+
+function findNearbyCar() {
+  let best = null;
+  let bestDist = 4.1;
+  for (const car of game.cars) {
+    const d = dist2D(game.player, car);
+    if (car.kind !== 'wreck' && d < bestDist && Math.abs(car.v) < 20) {
+      best = car;
+      bestDist = d;
+    }
+  }
+  return best;
+}
+
+const WRECK_IMPACT = 15; // m/s of impact speed
+
+// Cheat codes, typed as words during play. They stay on across restarts.
+// "tough" toggles noCrash: the player's car bounces off any impact instead of
+// being totaled. The word uses no letter that has a game action (W A S D E
+// C R M), so typing it does not restart the game or switch the camera.
+const cheats = { noCrash: false };
+const CHEAT_NO_CRASH = 'tough';
+let cheatTyped = '';
+window.addEventListener('keydown', e => {
+  if (e.repeat || e.key.length !== 1) return;
+  cheatTyped = (cheatTyped + e.key.toLowerCase()).slice(-CHEAT_NO_CRASH.length);
+  if (cheatTyped === CHEAT_NO_CRASH) {
+    cheats.noCrash = !cheats.noCrash;
+    cheatTyped = '';
+    say(`Cheat: no crash ${cheats.noCrash ? 'on' : 'off'}`, 3);
+  }
+});
+
+// Demo mode: on load, a scripted run plays and repeats until the player
+// presses a key or clicks. The run is one straight, the south shore road,
+// because the lead car's slow turns at the shore corners were painful to
+// watch. The mint car, made a slick car, and two police cars appear together
+// in the island's southwest corner, sweeping from the west shore road onto
+// the south shore road as fast as a police car can take that turn. The car
+// floors it east; two blocks on, a third police car, which also starts at
+// once, comes down a side road and turns in right behind it. A fixed camera
+// beside the road watches them all race past; the run then starts again.
+// The run is the same every time: resetGame builds the world from a fixed
+// seed, the route is fixed, and traffic stands still off the route, because
+// random routes through moving traffic crashed into cars and got stuck.
+const DEMO_PROMPT = 'Demo · M for music · any other key or click to play';
+// Camera schedule: chase camera, then satellite, then the roadside camera.
+const DEMO_SATELLITE_FROM = 5.5;
+const DEMO_ROADSIDE_FROM = 8;
+// A run that somehow never passes the roadside camera still restarts.
+const DEMO_MAX_SECONDS = 30;
+// The autopilot plans braking at this rate, below the 1 g brake, for a margin.
+const DEMO_PLANNED_DECEL = 0.8 * GRAVITY;
+// Traffic drives this far right of a road's center line.
+const DEMO_LANE_OFFSET = 3.4;
+// Traffic this close to a demo road's center line is removed for the demo.
+const DEMO_ROUTE_CLEARANCE = 9;
+// Radius of the turns onto the south shore road, from a southbound lane into
+// the eastbound lane. It is the widest turn whose inside edge stays clear of
+// the curb: the arc comes within 10.4 m of both center lines, and the car's
+// half width (1.26 m) then ends 1.3 m short of the curb at WORLD_PAD.
+const DEMO_CORNER_RADIUS = 24;
+// Length of the west shore road's lane, north of the corner turn, that the
+// police path starts with, so the police cars start inside the turn.
+const DEMO_START_STRAIGHT = 40;
+// The car stops at the east end of the south shore road, in the east shore
+// road's intersection, if the run has not ended before.
+const DEMO_END = { x: WORLD_END_X, z: DEMO_LANE_OFFSET };
+// The roadside camera stands on the seawall side of the south shore road,
+// 2.2 m up, where the car passes at about 135 mph and the police at 100 mph.
+const DEMO_ROADSIDE_EYE = { x: 6 * BLOCK_STEP, y: 2.2, z: -11 };
+// The run ends once the car and every police car on the chase are this far past the camera.
+const DEMO_CUT_PAST = 6;
+// Two police cars start on the chase, `behind` meters behind the car along its
+// path, both still in the corner turn. The third comes south down the lane of
+// the column-2 side road, `joinLaneX`, and turns in behind the car.
+const DEMO_SIDE_ROAD_X = 2 * BLOCK_STEP;
+const DEMO_POLICE = [
+  { behind: 15 },
+  { behind: 27 },
+  { joinLaneX: DEMO_SIDE_ROAD_X + DEMO_LANE_OFFSET },
+];
+// Police cars accelerate at 0.6 g and top out at 100 mph, below the slick
+// car's 150 mph, so they drop back on the straight.
+const DEMO_POLICE_ACCEL = 0.6 * GRAVITY;
+const DEMO_POLICE_TOP_SPEED = 100 / 2.23694;
+// Police cars plan their braking for corners at this rate, below the 1 g brake.
+const DEMO_POLICE_PLANNED_DECEL = 0.8 * GRAVITY;
+// Path step, in meters, over which the corner check measures the turn.
+const DEMO_CORNER_STEP = 2;
+// Least distance between the car and the police car right behind it, along
+// the path; the joining police car enters the car's lane this far behind the car.
+const DEMO_POLICE_MIN_GAP = 12;
+// Least distance between two police cars along the path.
+const DEMO_POLICE_SPACING = 10;
+// The joining police car's turn enters the car's lane where the turn comes
+// this close to the lane's center line: two car half widths (1.26 m each)
+// plus 0.5 m.
+const DEMO_LANE_ENTRY_CLEARANCE = 3;
+// A starting police car passes the joining one in the westbound lane, this
+// far left of the path; fully out while the two are within DEMO_PASS_FULL of
+// each other along the road (a car length, 5 m, plus 3 m), and easing out
+// and back over DEMO_PASS_RAMP of their gap. At 25 m the swerve took 1.4 g,
+// past the police tires' grip; 55 m keeps it under 0.9 g for the first police
+// car, which passes at 100 mph, 60 mph faster than the joining one.
+const DEMO_PASS_OFFSET = 2 * DEMO_LANE_OFFSET;
+const DEMO_PASS_FULL = 8;
+const DEMO_PASS_RAMP = 55;
+// Time step of the start-up prediction of the car's run to the side road.
+const DEMO_PREDICTION_STEP = 1 / 240;
+// Chase camera angle from straight behind the car, in radians (150 degrees).
+const DEMO_CHASE_ORBIT = 150 * Math.PI / 180;
+// The demo car's recorded path; the length of the joining police car's side
+// road lane north of its turn; per police car its phase ('joining' or
+// 'chasing'), its speed, its distance along the side-road path (s) or behind
+// the car along the car's path (behind); and the vehicles that have passed
+// the roadside camera.
+const demo = { trail: [], joinStraight: 0, police: [], passed: new Set() };
+
+// The speed at which a police car's tire grip just holds a DEMO_CORNER_RADIUS
+// turn. A function, because TIRE_GRIP_G is declared further down the script.
+function demoCornerSpeed() {
+  return Math.sqrt(TIRE_GRIP_G * GRAVITY * DEMO_CORNER_RADIUS);
+}
+
+// A corner path: south down the lane at `laneX`, `straight` meters, then a
+// left turn of radius DEMO_CORNER_RADIUS into the eastbound lane of the south
+// shore road. Returns the point `s` meters along it, with the path length.
+function demoCornerPoint(laneX, straight, s) {
+  const radius = DEMO_CORNER_RADIUS;
+  const turnZ = DEMO_LANE_OFFSET + radius;
+  const length = straight + Math.PI * radius / 2;
+  if (s <= straight) return { x: laneX, z: turnZ + straight - s, a: Math.PI, length };
+  const theta = Math.PI + Math.min(s - straight, length - straight) / radius;
+  const centerX = laneX + radius;
+  return {
+    x: centerX + radius * Math.cos(theta),
+    z: turnZ + radius * Math.sin(theta),
+    a: Math.atan2(-Math.sin(theta), Math.cos(theta)),
+    length,
+  };
+}
+
+// Distance along the car's path to the point on the south shore road at `x`.
+// The car drives straight after the corner, so the path's distance there is
+// the corner path's length plus the distance east of the corner's end.
+function demoRoadDistance(x) {
+  const corner = demoCornerPoint(DEMO_LANE_OFFSET, DEMO_START_STRAIGHT, Infinity);
+  return corner.length + (x - corner.x);
+}
+
+// The distance along the path from its first point to the car.
+function demoCarDistance() {
+  const last = demo.trail[demo.trail.length - 1];
+  return last.d + Math.hypot(game.car.x - last.x, game.car.z - last.z);
+}
+
+// The time the slick car, at full throttle from the corner speed, takes to
+// drive `distance` meters, by the same engine model the car's update uses.
+function demoSlickTime(distance) {
+  let speed = demoCornerSpeed(), covered = 0, time = 0;
+  while (covered < distance) {
+    speed = Math.min(SLICK_CAR_ENGINE.topSpeed, speed + engineAccel(SLICK_CAR_ENGINE, speed) * DEMO_PREDICTION_STEP);
+    covered += speed * DEMO_PREDICTION_STEP;
+    time += DEMO_PREDICTION_STEP;
+  }
+  return time;
+}
+
+// The fixed roadside camera position, during the last shot of the demo only.
+function demoRoadsideEye() {
+  return game.demo && game.time >= DEMO_ROADSIDE_FROM ? DEMO_ROADSIDE_EYE : null;
+}
+
+// True once the car and every police car have passed the roadside camera,
+// so the run can cut and start again. Each pass is remembered, because the
+// car can stop at the road's end and so needs no further check.
+function demoFinished() {
+  if (game.time >= DEMO_MAX_SECONDS) return true;
+  const passing = vehicle => Math.abs(vehicle.z) < BLOCK_STEP / 2 && vehicle.x > DEMO_ROADSIDE_EYE.x + DEMO_CUT_PAST;
+  if (passing(game.car)) demo.passed.add(game.car);
+  game.cops.forEach((cop, index) => { if (demo.police[index].phase === 'chasing' && passing(cop)) demo.passed.add(cop); });
+  return demo.passed.size === 1 + game.cops.length;
+}
+
+function startDemo() {
+  game.demo = true;
+  document.body.classList.add('demo');
+  const car = game.cars[0];
+  // The car starts at the end of the corner turn, at the corner speed.
+  const start = demoCornerPoint(DEMO_LANE_OFFSET, DEMO_START_STRAIGHT, Infinity);
+  Object.assign(car, { kind: 'player', slick: true, x: start.x, z: start.z, a: start.a, v: demoCornerSpeed(), slip: 0, coastTurn: null });
+  game.car = car;
+  // The joining police car drives its side road and turn at the corner speed,
+  // and its side road lane is as long as makes its turn reach the car's lane
+  // when the car is DEMO_POLICE_MIN_GAP past that point. Timed to the turn's
+  // end instead, the car overtook it in the last part of the turn and drove
+  // through it, because the turn runs alongside the lane for its last 12 m.
+  const joinSpec = DEMO_POLICE.find(spec => spec.joinLaneX);
+  const radius = DEMO_CORNER_RADIUS;
+  const entryAngle = Math.asin((radius - DEMO_LANE_ENTRY_CLEARANCE) / radius);
+  const entryX = joinSpec.joinLaneX + radius - radius * Math.cos(entryAngle);
+  const joinTime = demoSlickTime(entryX + DEMO_POLICE_MIN_GAP - start.x);
+  demo.joinStraight = demoCornerSpeed() * joinTime - radius * entryAngle;
+  if (demo.joinStraight < 0) throw new Error(`demo: the joining police car's turn alone takes longer than the car's ${joinTime.toFixed(2)} s run to it`);
+  // Clear traffic off the demo roads: the west shore road north of the
+  // corner, the south shore road, and the joining police car's side road.
+  const turnZ = DEMO_LANE_OFFSET + DEMO_CORNER_RADIUS;
+  const segments = [
+    [{ x: 0, z: turnZ + DEMO_START_STRAIGHT }, { x: 0, z: 0 }],
+    [{ x: 0, z: 0 }, { x: WORLD_END_X, z: 0 }],
+    [{ x: DEMO_SIDE_ROAD_X, z: turnZ + demo.joinStraight }, { x: DEMO_SIDE_ROAD_X, z: 0 }],
+  ];
+  const nearDemoRoad = other => segments.some(([from, to]) => {
+    const alongX = Math.abs(to.x - from.x) > Math.abs(to.z - from.z);
+    const lo = alongX ? Math.min(from.x, to.x) : Math.min(from.z, to.z);
+    const hi = alongX ? Math.max(from.x, to.x) : Math.max(from.z, to.z);
+    const along = alongX ? other.x : other.z;
+    const across = alongX ? Math.abs(other.z - from.z) : Math.abs(other.x - from.x);
+    return along > lo - DEMO_ROUTE_CLEARANCE && along < hi + DEMO_ROUTE_CLEARANCE && across < DEMO_ROUTE_CLEARANCE;
+  });
+  game.cars = game.cars.filter(other => other === car || other.kind !== 'traffic' || !nearDemoRoad(other));
+  // The path starts as the corner path that leads to the car, where the first
+  // two police cars start. Each path point also holds d, its distance along the path.
+  demo.trail = [];
+  for (let s = 0; s < start.length; s += 0.5) {
+    const point = demoCornerPoint(DEMO_LANE_OFFSET, DEMO_START_STRAIGHT, s);
+    demo.trail.push({ x: point.x, z: point.z, a: point.a, d: s });
+  }
+  demo.trail.push({ x: start.x, z: start.z, a: start.a, d: start.length });
+  game.cops = game.policeFleet.slice(0, DEMO_POLICE.length);
+  for (const cop of game.cops) cop.kind = 'cop';
+  demo.police = DEMO_POLICE.map(spec => spec.joinLaneX
+    ? { phase: 'joining', s: 0, behind: 0, v: demoCornerSpeed() }
+    : { phase: 'chasing', s: 0, behind: spec.behind, v: demoCornerSpeed() });
+  updateDemoPolice(0);
+  demo.passed = new Set();
+  game.camSatellite = false;
+  game.camOrbit = 0;
+  game.camYaw = car.a;
+  game.camEye = null;
+}
+
+function exitDemo() {
+  game.demo = false;
+  document.body.classList.remove('demo');
+  resetGame();
+  if (!sound.muted) sound.activate();
+}
+
+// The police drive along the demo car's recorded path as fast as a police
+// car can: full acceleration up to police top speed, braking only for the
+// corners of the path itself, whatever the demo car did. They are slower than
+// the slick car, so they fall behind on the straight. A police car never
+// comes closer than DEMO_POLICE_MIN_GAP to the car, and the two starting
+// police cars keep DEMO_POLICE_SPACING between them. They never slow for the
+// slower police car that turns in from the side road: they swerve into the
+// westbound lane to pass it, and it drops in behind them. Each stays on the
+// path or its passing offset, so the chase looks real but can never crash.
+
+// The point on the path `distanceBehind` meters behind the demo car.
+function demoTrailPoint(distanceBehind) {
+  const trail = demo.trail;
+  const last = trail[trail.length - 1];
+  const wanted = demoCarDistance() - distanceBehind;
+  if (wanted <= trail[0].d) return trail[0];
+  if (wanted >= last.d) return last;
+  // Binary search for the last point at or before `wanted`.
+  let lo = 0, hi = trail.length - 1;
+  while (hi - lo > 1) {
+    const mid = (lo + hi) >> 1;
+    if (trail[mid].d <= wanted) lo = mid;
+    else hi = mid;
+  }
+  const from = trail[lo], to = trail[hi];
+  const share = (wanted - from.d) / (to.d - from.d);
+  return {
+    x: lerp(from.x, to.x, share),
+    z: lerp(from.z, to.z, share),
+    // Interpolated, because in a tight corner neighboring points differ
+    // by up to 0.4 rad, which made the police cars twitch.
+    a: from.a + angleDiff(from.a, to.a) * share,
+  };
+}
+
+// The fastest speed at which a police car `behind` meters behind the demo car,
+// going `speed`, can still brake for every corner of the path ahead of it.
+// A corner's speed is the one at which tire grip just holds the path's curve.
+function demoCornerLimit(behind, speed) {
+  const lookAhead = Math.min(behind - DEMO_CORNER_STEP, speed * speed / (2 * DEMO_POLICE_PLANNED_DECEL) + 20);
+  let limit = Infinity;
+  let previous = demoTrailPoint(behind);
+  for (let ahead = DEMO_CORNER_STEP; ahead <= lookAhead; ahead += DEMO_CORNER_STEP) {
+    const next = demoTrailPoint(behind - ahead);
+    const curvature = Math.abs(angleDiff(previous.a, next.a)) / DEMO_CORNER_STEP;
+    if (curvature > 0.001) {
+      const cornerSpeed = Math.sqrt(TIRE_GRIP_G * GRAVITY / curvature);
+      const brakingRoom = ahead - DEMO_CORNER_STEP;
+      limit = Math.min(limit, Math.sqrt(cornerSpeed * cornerSpeed + 2 * DEMO_POLICE_PLANNED_DECEL * brakingRoom));
+    }
+    previous = next;
+  }
+  return limit;
+}
+
+function updateDemoPolice(dt) {
+  const car = game.car;
+  const last = demo.trail[demo.trail.length - 1];
+  const step = Math.hypot(car.x - last.x, car.z - last.z);
+  if (step >= 0.5) demo.trail.push({ x: car.x, z: car.z, a: car.a, d: last.d + step });
+  const carDistance = demoCarDistance();
+  // The joining police car holds the corner speed down its side road and
+  // through its turn; on the south shore road it becomes a distance behind
+  // the car on the car's path and drives the path like the others.
+  DEMO_POLICE.forEach((spec, index) => {
+    const state = demo.police[index];
+    if (state.phase !== 'joining') return;
+    state.s += state.v * dt;
+    const turnEnd = demoCornerPoint(spec.joinLaneX, demo.joinStraight, Infinity);
+    if (state.s >= turnEnd.length) {
+      const roadDistance = demoRoadDistance(turnEnd.x) + (state.s - turnEnd.length);
+      Object.assign(state, { phase: 'chasing', behind: carDistance - roadDistance });
+    }
+  });
+  // Speeds and distances, front to back, so that each police car knows the
+  // speed of the vehicle ahead of it that it keeps its distance from: the
+  // car, or for a starting police car, the other starting police car. The
+  // joining police car, slower than the others, is passed instead; it keeps
+  // its distance from the car only, because it can never catch the others.
+  const carLeader = { behind: 0, v: car.v, gap: DEMO_POLICE_MIN_GAP };
+  const startersAhead = [carLeader];
+  const chasing = demo.police.filter(state => state.phase === 'chasing').sort((p, q) => p.behind - q.behind);
+  for (const state of chasing) {
+    const joined = DEMO_POLICE[demo.police.indexOf(state)].joinLaneX !== undefined;
+    const leaders = joined ? [carLeader] : startersAhead;
+    const ahead = leaders.filter(leader => leader.behind < state.behind)
+      .reduce((nearest, leader) => leader.behind > nearest.behind ? leader : nearest);
+    // Brake in time to keep the gap to the vehicle ahead when it slows, as
+    // well as for the corners of the path.
+    const room = Math.max(0, state.behind - ahead.behind - ahead.gap);
+    const followLimit = Math.sqrt(ahead.v * ahead.v + 2 * DEMO_POLICE_PLANNED_DECEL * room);
+    const limit = Math.min(DEMO_POLICE_TOP_SPEED, demoCornerLimit(state.behind, state.v), followLimit);
+    state.v = approachSpeed(state.v, limit, DEMO_POLICE_ACCEL, BRAKE_DECEL, dt);
+    state.behind += (car.v - state.v) * dt;
+    // The planned braking normally keeps the gap; this catches the rounding.
+    if (state.behind < ahead.behind + ahead.gap) {
+      state.behind = ahead.behind + ahead.gap;
+      state.v = Math.min(state.v, ahead.v);
+    }
+    if (!joined) startersAhead.push({ behind: state.behind, v: state.v, gap: DEMO_POLICE_SPACING });
+  }
+  // Then positions: the joining police car first, because the starting police
+  // cars swerve around where it is.
+  const joinIndex = DEMO_POLICE.findIndex(spec => spec.joinLaneX !== undefined);
+  const placeOnPath = index => {
+    const state = demo.police[index];
+    return state.phase === 'joining'
+      ? demoCornerPoint(DEMO_POLICE[joinIndex].joinLaneX, demo.joinStraight, state.s)
+      : demoTrailPoint(state.behind);
+  };
+  const joiner = placeOnPath(joinIndex);
+  game.cops.forEach((cop, index) => {
+    const point = index === joinIndex ? joiner : placeOnPath(index);
+    if (index !== joinIndex && Math.abs(joiner.z) < WORLD_PAD) {
+      // On the south shore road the path runs east, so the distance along
+      // the road from the police car up to the joining one is their x difference.
+      const lateral = demoPassOffset(joiner.x - point.x);
+      const slope = demoPassOffset(joiner.x - point.x - 1) - lateral;
+      // Left of the heading, and turned toward the direction the offset moves.
+      point.x += Math.cos(point.a) * lateral;
+      point.z -= Math.sin(point.a) * lateral;
+      point.a += Math.atan(slope);
+    }
+    Object.assign(cop, { x: point.x, z: point.z, a: point.a, v: demo.police[index].v });
+  });
+}
+
+// How far left of the path a starting police car swerves to pass the joining
+// police car, `gap` meters ahead of it along the road (negative once passed):
+// fully out within DEMO_PASS_FULL of it, easing in and out over DEMO_PASS_RAMP.
+function demoPassOffset(gap) {
+  const outside = Math.abs(gap) - DEMO_PASS_FULL;
+  if (outside <= 0) return DEMO_PASS_OFFSET;
+  if (outside >= DEMO_PASS_RAMP) return 0;
+  return DEMO_PASS_OFFSET * (1 + Math.cos(Math.PI * outside / DEMO_PASS_RAMP)) / 2;
+}
+
+// Returns the autopilot's steering, throttle, and brake for this step: full
+// throttle down the road, and planned braking to stop at its east end.
+function demoDrive(car) {
+  const satellite = game.time >= DEMO_SATELLITE_FROM && game.time < DEMO_ROADSIDE_FROM;
+  if (satellite !== game.camSatellite) {
+    game.camSatellite = satellite;
+    game.camEye = null;
+    // The satellite view looks from behind; without this it would swing round from the chase angle.
+    game.camOrbit = 0;
+  }
+  const allowedSpeed = Math.sqrt(2 * DEMO_PLANNED_DECEL * Math.max(0, DEMO_END.x - car.x));
+  // Positive steering turns the heading toward smaller angles, so steer against the error.
+  const headingError = angleDiff(car.a, Math.atan2(DEMO_END.x - car.x, DEMO_END.z - car.z));
+  return {
+    steer: clamp(-headingError * 2.5, -1, 1),
+    throttle: car.v < allowedSpeed - 0.5 ? 1 : 0,
+    brake: car.v > allowedSpeed + 0.5,
+  };
+}
+
+// Any key or click ends the demo, except M. The key is swallowed, so it does
+// not also act in the new game, for example R restarting it again.
+// M turns sound on and keeps the demo running, because browsers allow sound
+// only after a key press or click, and any other one ends the demo. Pressed
+// again, M toggles mute as in the game.
+window.addEventListener('keydown', e => {
+  if (!game.demo) return;
+  e.preventDefault();
+  e.stopImmediatePropagation();
+  if (e.key.toLowerCase() !== 'm') {
+    exitDemo();
+    return;
+  }
+  if (e.repeat) return;
+  const soundRunning = sound.ctx && sound.ctx.state === 'running';
+  if (soundRunning || sound.muted) sound.toggleMute();
+  else sound.activate();
+});
+window.addEventListener('click', () => {
+  if (game.demo) exitDemo();
+});
+
+function removeFromPursuit(car) {
+  const index = game.cops.indexOf(car);
+  if (index !== -1) game.cops.splice(index, 1);
+}
+
+function markWreck(car) {
+  if (car.kind === 'wreck') return;
+  removeFromPursuit(car);
+  car.kind = 'wreck';
+  car.v = 0;
+  car.coastTurn = null;
+  car.color = shade(car.color, 0.35);
+}
+
+function wreckPlayerCar() {
+  const car = game.car;
+  markWreck(car);
+  // The player stays in the wreck and gets out with E, as from any car;
+  // moving the player out at once made the crash look like a jump.
+  say('Car totaled. Press E to get out.', 5);
+}
+
+function toggleVehicle() {
+  if (!game.car && (game.player.air || game.time < (game.player.getUpAt || 0))) return;
+  if (game.car) {
+    if (Math.abs(game.car.v) > 8) {
+      say('Slow down to exit.');
+      return;
+    }
+    for (const side of [Math.PI / 2, -Math.PI / 2, Math.PI]) {
+      const a = game.car.a + side;
+      const offset = side === Math.PI ? 3.6 : 2.35;
+      const exitPos = { x: game.car.x + Math.sin(a) * offset, z: game.car.z + Math.cos(a) * offset };
+      const blocked = isSolid(exitPos.x, exitPos.z, 0.5) ||
+        game.cars.some(other => other !== game.car && dist2D(other, exitPos) < 2);
+      if (!blocked) {
+        Object.assign(game.player, exitPos, { a: game.car.a });
+        game.camYaw = game.player.a;
+        game.camOrbit = 0;
+        game.camEye = null;
+        if (game.car.kind !== 'wreck') game.car.kind = 'parked';
+        game.car.v = 0;
+        game.car = null;
+        sound.door(false);
+        return;
+      }
+    }
+    say('No room to exit.');
+    return;
+  }
+
+  const nearby = findNearbyCar();
+  if (!nearby) return;
+  if (nearby.kind === 'traffic' || nearby.kind === 'cop') {
+    addHeat();
+    say('Patrol alerted. Stay out of sight.');
+  }
+  removeFromPursuit(nearby);
+  nearby.kind = 'player';
+  nearby.coastTurn = null;
+  game.car = nearby;
+  sound.door(true);
+}
+
+function spawnCopNear(target) {
+  let closest = null;
+  let distance = Infinity;
+  for (const car of game.policeFleet) {
+    if (car.kind !== 'cop' || game.cops.includes(car)) continue;
+    const d = dist2D(car, target);
+    if (d < distance) { closest = car; distance = d; }
+  }
+  if (closest) game.cops.push(closest);
+}
+
+function endPursuit() {
+  for (const cop of game.cops) cop.v = 0;
+  game.cops.length = 0;
+}
+
+function coastTurn(car, dt) {
+  // A left semicircle connects the two lanes before the seawall.
+  const turn = car.coastTurn;
+  const radius = 3.4;
+  const angle = Math.min(Math.PI, turn.angle + car.v * dt / radius);
+  const heading = turn.heading + angle;
+  const x = turn.x + radius * (Math.cos(turn.heading) - Math.cos(heading));
+  const z = turn.z + radius * (Math.sin(heading) - Math.sin(turn.heading));
+  if (peopleBlockCar(car, x, z, heading) ||
+      game.cars.some(other => other !== car && Math.hypot(other.x - x, other.z - z) < 2.7)) {
+    car.v = 0;
+    return;
+  }
+  car.x = x;
+  car.z = z;
+  car.a = heading;
+  turn.angle = angle;
+  if (angle === Math.PI) car.coastTurn = null;
+}
+
+// ============================================================================
+// Simulation Update
+// ============================================================================
+
+function carClearance(px, pz, x, z, sin, cos) {
+  const dx = px - x, dz = pz - z;
+  if (Math.abs(dx) > 4 || Math.abs(dz) > 4) return Infinity;
+  return Math.max(Math.abs(dx * sin + dz * cos) - 2.65, Math.abs(dx * cos - dz * sin) - 1.5);
+}
+
+function launchPerson(person, car, impact, side) {
+  const strength = clamp(impact, 0, 45);
+  const push = Math.sign(car.v) * strength * 0.38;
+  person.air = { y: 0, vx: Math.sin(car.a) * push, vz: Math.cos(car.a) * push,
+    vy: strength * 0.24, spin: (side < 0 ? -1 : 1) * strength * 0.162 };
+  person.moving = false;
+}
+
+function advanceAir(person, dt) {
+  const air = person.air;
+  moveWithCollision(person, air.vx * dt, air.vz * dt, 0.4);
+  person.a += air.spin * dt;
+  air.vy -= GRAVITY * dt;
+  air.y += air.vy * dt;
+  if (air.y > 0) return false;
+  person.air = null;
+  person.getUpAt = game.time + 0.55;
+  return true;
+}
+
+function peopleBlockCar(car, x, z, heading = car.a) {
+  const sin = Math.sin(heading), cos = Math.cos(heading);
+  const prevSin = Math.sin(car.a), prevCos = Math.cos(car.a);
+  const blocks = person => !person.air &&
+    carClearance(person.x, person.z, x, z, sin, cos) <
+    Math.min(0, carClearance(person.x, person.z, car.x, car.z, prevSin, prevCos));
+  if (game.peds.some(blocks)) return true;
+  const player = game.player;
+  if (game.car || !blocks(player)) return false;
+  const dx = player.x - car.x, dz = player.z - car.z;
+  const distance = Math.hypot(dx, dz);
+  const closing = distance > 0.01 ? car.v * (dx * prevSin + dz * prevCos) / distance : Math.abs(car.v);
+  if (closing < 3) return true;
+  launchPerson(player, car, closing, dx * prevCos - dz * prevSin);
+  sound.crash(game.time, closing, false);
+  return false;
+}
+
+function movePerson(person, dx, dz, radius) {
+  const blocked = (x, z) => {
+    if (isSolid(x, z, radius)) return true;
+    const touches = other => {
+      if (other === person || other.air) return false;
+      const next = Math.hypot(x - other.x, z - other.z);
+      return next < 0.84 && next < Math.hypot(person.x - other.x, person.z - other.z);
+    };
+    if ((!game.car && touches(game.player)) || game.peds.some(touches)) return true;
+    const touchesCar = car => {
+      if (Math.abs(x - car.x) > 4 || Math.abs(z - car.z) > 4) return false;
+      const sin = Math.sin(car.a), cos = Math.cos(car.a);
+      return carClearance(x, z, car.x, car.z, sin, cos) <
+        Math.min(0, carClearance(person.x, person.z, car.x, car.z, sin, cos));
+    };
+    return game.cars.some(touchesCar);
+  };
+  let hit = false;
+  if (dx) { if (blocked(person.x + dx, person.z)) hit = true; else person.x += dx; }
+  if (dz) { if (blocked(person.x, person.z + dz)) hit = true; else person.z += dz; }
+  return hit;
+}
+
+function updatePedestrian(ped, dt) {
+  if (ped.air) {
+    if (advanceAir(ped, dt)) {
+      // Resume from the landing spot instead of snapping back to the old path.
+      const pos = ped.horizontal ? ped.x : ped.z;
+      const worldEnd = ped.horizontal ? WORLD_END_X : WORLD_END_Z;
+      ped.lo = Math.min(pos, clamp(pos - 14, 0, worldEnd));
+      ped.hi = Math.max(pos, clamp(pos + 14, 0, worldEnd));
+    }
+    return;
+  }
+  if (game.time < (ped.getUpAt || 0)) return;
+
+  const car = game.car;
+  if (car && Math.abs(car.v) >= 3) {
+    const sin = Math.sin(car.a), cos = Math.cos(car.a);
+    const dx = ped.x - car.x, dz = ped.z - car.z;
+    const forward = dx * sin + dz * cos;
+    const side = dx * cos - dz * sin;
+    if (Math.abs(forward) < 2.65 && Math.abs(side) < 1.5) {
+      // Use closing speed along the contact direction, not raw car speed.
+      const distance = Math.hypot(dx, dz);
+      const nx = distance > 0.01 ? dx / distance : sin * Math.sign(car.v);
+      const nz = distance > 0.01 ? dz / distance : cos * Math.sign(car.v);
+      const walking = ped.moving ? ped.v : 0;
+      const relativeX = sin * car.v - (ped.horizontal ? walking : 0);
+      const relativeZ = cos * car.v - (ped.horizontal ? 0 : walking);
+      const impact = clamp(relativeX * nx + relativeZ * nz, 0, 45);
+      if (impact > 0) {
+        launchPerson(ped, car, impact, side);
+        return;
+      }
+    }
+  }
+
+  ped.moving = true;
+  const axis = ped.horizontal ? 'x' : 'z';
+  const step = clamp(ped[axis] + ped.v * dt, ped.lo, ped.hi) - ped[axis];
+  const hit = movePerson(ped, ped.horizontal ? step : 0, ped.horizontal ? 0 : step, 0.4);
+  ped.moving = !hit && step !== 0;
+  if (ped.moving) ped.stride += 6 * dt;
+  if (hit || ped[axis] <= ped.lo || ped[axis] >= ped.hi) ped.v *= -1;
+  ped.a = ped.horizontal ? Math.sign(ped.v) * Math.PI / 2 : (ped.v < 0 ? Math.PI : 0);
+}
+
+const ARREST_SECONDS = 2.4;
+let arrest = null;
+
+function beginArrest() {
+  if (arrest) return;
+  const fine = Math.min(100, game.cash);
+  arrest = { remaining: ARREST_SECONDS, fine };
+  if (game.car) game.car.v = 0;
+  game.camDragging = false;
+  clearArrestInput();
+  $('arrest-detail').textContent = fine ? `−$${fine} · Returning to the garage` : 'Returning to the garage';
+  $('arrest').hidden = false;
+  sound.cue('arrest');
+}
+
+function clearArrestInput() {
+  keys.clear();
+  clearDriveMouse();
+  game.interactQueued = false;
+}
+
+function finishArrest() {
+  if (game.car) {
+    game.car.kind = 'parked';
+    game.car.v = 0;
+    game.car = null;
+  }
+  Object.assign(game.player, { x: PLAYER_START.x, z: PLAYER_START.z, a: PLAYER_START.a, moving: false, air: null, getUpAt: 0 });
+  game.camYaw = PLAYER_START.a;
+  game.camOrbit = 0;
+  game.camEye = null;
+  game.heat = game.copCooldown = 0;
+  endPursuit();
+  game.stage = -1;
+  game.cash -= arrest.fine;
+  arrest = null;
+  $('arrest').hidden = true;
+  clearArrestInput();
+  say('Busted. Back at the garage.');
+}
+
+function update(dt) {
+  game.time += dt;
+  // The scripted demo run repeats; resetGame rebuilds the same world.
+  if (game.demo && demoFinished()) {
+    resetGame();
+    startDemo();
+  }
+  if (arrest) {
+    arrest.remaining -= dt;
+    if (arrest.remaining <= 0) finishArrest();
+    return;
+  }
+  game.crashCooldown = Math.max(0, game.crashCooldown - dt);
+
+  // Drift clouds across the sky
+  for (const cloud of clouds) {
+    cloud.x += cloud.speed * dt;
+    if (cloud.x > WORLD_END_X + 380) cloud.x = -380;
+  }
+
+  if (game.interactQueued) {
+    toggleVehicle();
+    game.interactQueued = false;
+  }
+
+  updatePlayer(dt);
+
+  for (const ped of game.peds) updatePedestrian(ped, dt);
+  // In the demo, traffic stands still and the police follow the scripted trail.
+  if (game.demo) {
+    updateDemoPolice(dt);
+  } else {
+    updateTraffic(dt);
+    updatePursuit(dt);
+  }
+  if (!arrest) updateMission(dt);
+}
+
+// Car units are meters and meters per second.
+const CAR_WHEELBASE = 2.7;
+const MAX_FRONT_WHEEL_ANGLE = 35 * Math.PI / 180;
+const TIRE_GRIP_G = 0.9;
+const SLICK_TIRE_GRIP_G = 1.2;
+// Below this speed the path radius, not grip, limits the turn; the floor
+// also keeps the grip limit finite when the car is stopped.
+const MIN_GRIP_SPEED = 1;
+const HANDBRAKE_TURN_RATE = 2.65;
+// The handbrake locks the rear wheels, which carry about 45% of the weight.
+const HANDBRAKE_DECEL = 0.4 * GRAVITY;
+// Extra slowing when sliding fully sideways.
+const SLIDE_SCRUB_DECEL = 0.4 * GRAVITY;
+// With the rear sliding, only the front axle's share of grip bends the travel.
+const FRONT_AXLE_GRIP_SHARE = 0.55;
+const WALK_TURN_RATE = 2.45;
+// Braking and coasting are constant decelerations of realistic size; the
+// earlier speed-proportional drag braked at several g.
+const BRAKE_DECEL = 1.0 * GRAVITY;
+const COAST_DECEL = 0.1 * GRAVITY;
+const REVERSE_ACCEL = 0.3 * GRAVITY;
+// Engine acceleration is limited by tire traction at low speed and by engine
+// power (power / speed) above that, and air drag rises with speed squared.
+// The drag factor makes power and drag balance exactly at the top speed.
+// The family car does 0-60 mph in about 6 s, the slick car in about 2.7 s,
+// like real family and super cars.
+function makeEngine(launchG, wattsPerKg, topSpeed) {
+  return { launchAccel: launchG * GRAVITY, wattsPerKg, topSpeed, dragPerSpeedSquared: wattsPerKg / topSpeed ** 3 };
+}
+const FAMILY_CAR_ENGINE = makeEngine(0.5, 75, 44);
+// The slick car tops out at 150 mph (67 m/s), so that it gets close to its
+// top speed on the island's 760 m long roads.
+const SLICK_CAR_ENGINE = makeEngine(1.0, 300, 150 / 2.23694);
+function engineAccel(engine, speed) {
+  const tractionOrPower = Math.min(engine.launchAccel, engine.wattsPerKg / Math.max(speed, MIN_GRIP_SPEED));
+  return tractionOrPower - engine.dragPerSpeedSquared * speed * speed;
+}
+
+// Traffic and police drive gently but within real limits.
+const TRAFFIC_ACCEL = 0.25 * GRAVITY;
+const TRAFFIC_BRAKE = 0.6 * GRAVITY;
+const COP_ACCEL = 0.5 * GRAVITY;
+const COP_BRAKE = 1.0 * GRAVITY;
+const COAST_TURN_SPEED = 5;
+function approachSpeed(speed, target, accel, decel, dt) {
+  return speed < target ? Math.min(target, speed + accel * dt) : Math.max(target, speed - decel * dt);
+}
+
+function updatePlayer(dt) {
+  const key = (a, b) => keys.has(a) || keys.has(b);
+  syncMouseActor();
+  const buttons = driveMouse.buttons;
+  const pedal = Number((buttons & 1) !== 0) - Number((buttons & 2) !== 0);
+  const forward = Number(key('w', 'arrowup')) - Number(key('s', 'arrowdown')) || (game.car ? 0 : pedal);
+  const keyboardTurn = Number(key('d', 'arrowright')) - Number(key('a', 'arrowleft'));
+
+  // Player or driven car
+  if (game.car) {
+    const car = game.car;
+    // In demo mode an autopilot drives instead of the player's input.
+    const autopilot = game.demo ? demoDrive(car) : null;
+    const turnInput = autopilot ? autopilot.steer : keyboardTurn || mouseSteer();
+    // A wrecked car cannot drive; the player sits in it until pressing E.
+    const wrecked = car.kind === 'wreck';
+    const right = (buttons & 2) !== 0;
+    // Right mouse while rolling forward is the foot brake; Space is the handbrake.
+    const footBrake = autopilot ? autopilot.brake && car.v > 0 : !wrecked && right && car.v > 0;
+    const handbrake = !autopilot && !wrecked && keys.has(' ');
+    const throttle = autopilot ? autopilot.throttle : wrecked ? 0 : right ? (footBrake ? 0 : -1) : (buttons & 1) ? 1 : forward;
+    const engine = car.slick ? SLICK_CAR_ENGINE : FAMILY_CAR_ENGINE;
+    const revSpeed = car.slick ? -16 : -14;
+    const slowBy = (speed, amount) => Math.sign(speed) * Math.max(0, Math.abs(speed) - amount);
+    // Pressing against the direction of motion is braking, as in a real car.
+    const throttleBrakes = throttle !== 0 && car.v !== 0 && Math.sign(throttle) !== Math.sign(car.v);
+    car.slip = car.slip || 0;
+    if (handbrake) {
+      // Only the rear wheels brake, and a sideways slide scrubs off more speed.
+      car.v = slowBy(car.v, (HANDBRAKE_DECEL + SLIDE_SCRUB_DECEL * Math.abs(Math.sin(car.slip))) * dt);
+    } else if (footBrake || throttleBrakes) {
+      car.v = slowBy(car.v, BRAKE_DECEL * dt);
+    } else if (throttle > 0) {
+      car.v = Math.min(engine.topSpeed, car.v + engineAccel(engine, car.v) * dt);
+    } else if (throttle < 0) {
+      // The reverse-gear speed limit applies only under power: a car spun
+      // backward in a slide keeps its speed instead of dropping to it.
+      car.v = Math.max(revSpeed, car.v - REVERSE_ACCEL * dt);
+    } else {
+      car.v = slowBy(car.v, COAST_DECEL * dt);
+    }
+
+    // Realistic steering: the front-wheel angle sets the turning radius
+    // (bicycle model), and tire grip caps the sideways acceleration, so
+    // above the grip limit the car runs wide instead of turning harder.
+    // Speed-sensitive steering: full lock shrinks with speed to the angle that
+    // just reaches the grip limit. A fixed 35 degree lock reached the limit
+    // within the first tenth of cursor travel at 20 m/s, which made steering
+    // near straight touchy.
+    // car.slip is the angle from the car's heading to its direction of travel.
+    // With grip it shrinks to 0, so the car moves where it points; under the
+    // handbrake the locked rear slides, so the heading swings away from the
+    // direction of travel.
+    const grip = car.slick ? SLICK_TIRE_GRIP_G : TIRE_GRIP_G;
+    const gripSpeed = Math.max(Math.abs(car.v), MIN_GRIP_SPEED);
+    const gripYawRate = grip * GRAVITY / gripSpeed;
+    let yawRate;
+    let straightenRate;
+    if (handbrake) {
+      // The rear has no sideways grip, so steering swings the tail without a
+      // grip limit, and only the front tires bend the direction of travel.
+      const steerFactor = clamp(Math.abs(car.v) / 8, 0, 1);
+      yawRate = turnInput * Math.sign(car.v) * steerFactor * HANDBRAKE_TURN_RATE;
+      straightenRate = FRONT_AXLE_GRIP_SHARE * gripYawRate;
+    } else {
+      const fullLockAngle = Math.min(MAX_FRONT_WHEEL_ANGLE, Math.atan(grip * GRAVITY * CAR_WHEELBASE / (gripSpeed * gripSpeed)));
+      const pathYawRate = car.v * Math.tan(turnInput * fullLockAngle) / CAR_WHEELBASE;
+      yawRate = clamp(pathYawRate, -gripYawRate, gripYawRate);
+      straightenRate = gripYawRate;
+    }
+    car.a -= yawRate * dt;
+    // Turning the heading leaves the direction of travel behind.
+    car.slip = angleDiff(0, car.slip + yawRate * dt);
+    // Sliding more than sideways means rolling backward relative to the heading.
+    if (Math.abs(car.slip) > Math.PI / 2) {
+      car.slip = angleDiff(0, car.slip - Math.PI * Math.sign(car.slip));
+      car.v = -car.v;
+    }
+    car.slip -= clamp(car.slip, -straightenRate * dt, straightenRate * dt);
+    if (Math.abs(car.v) < MIN_GRIP_SPEED) car.slip = 0;
+
+    const travel = car.a + car.slip;
+    const dx = Math.sin(travel) * car.v * dt, dz = Math.cos(travel) * car.v * dt;
+    if (Math.abs(car.v) < 3 && peopleBlockCar(car, car.x + dx, car.z + dz)) {
+      car.v = 0;
+    } else if (moveWithCollision(car, dx, dz, 1.34)) {
+      const impactSpeed = Math.abs(car.v);
+      if (impactSpeed > 6) sound.crash(game.time, impactSpeed);
+      if (impactSpeed >= WRECK_IMPACT && !cheats.noCrash && !game.demo) wreckPlayerCar();
+      else car.v *= -0.24;
+    }
+  } else if (game.player.air) {
+    advanceAir(game.player, dt);
+  } else if (!(game.time < (game.player.getUpAt || 0))) {
+    const p = game.player;
+    p.a -= (keyboardTurn || mouseSteer()) * WALK_TURN_RATE * dt;
+    game.camYaw = p.a;
+    p.moving = forward !== 0;
+    if (p.moving) {
+      const speed = keys.has('shift') && forward > 0 ? 9.8 : forward < 0 ? 3.9 : 5.3;
+      const x = p.x, z = p.z;
+      movePerson(p, Math.sin(p.a) * forward * speed * dt, Math.cos(p.a) * forward * speed * dt, 0.48);
+      p.moving = p.x !== x || p.z !== z;
+      if (p.moving) p.stride += speed * 2.25 * dt;
+    }
+  }
+
+}
+
+
+function updateTraffic(dt) {
+  for (const car of game.cars) {
+    if (car.kind === 'traffic') {
+      const fx = Math.sin(car.a);
+      const fz = Math.cos(car.a);
+      // Looking ahead by the stopping distance lets traffic stop at a real
+      // braking rate instead of stopping instantly.
+      const lookAhead = 7 + car.v * car.v / (2 * TRAFFIC_BRAKE);
+      const blockedAhead = game.cars.some(other => {
+        if (other === car) return false;
+        const dx = other.x - car.x;
+        const dz = other.z - car.z;
+        const ahead = dx * fx + dz * fz;
+        return ahead > 0 && ahead < lookAhead && Math.abs(dx * fz - dz * fx) < 1.9;
+      });
+      const edge = 6;
+      const coastDistance = fx < -.5 ? car.x + edge : fx > .5 ? WORLD_END_X + edge - car.x
+        : fz < -.5 ? car.z + edge : WORLD_END_Z + edge - car.z;
+      if (!car.coastTurn && coastDistance <= 0) {
+        car.coastTurn = { x: car.x, z: car.z, heading: car.a, angle: 0 };
+      }
+      if (car.coastTurn) {
+        car.v = approachSpeed(car.v, COAST_TURN_SPEED, TRAFFIC_ACCEL, TRAFFIC_BRAKE, dt);
+        coastTurn(car, dt);
+      } else {
+        // Slow down ahead of the seawall so that the U-turn starts at turning speed.
+        const coastLimit = Math.sqrt(COAST_TURN_SPEED ** 2 + 2 * TRAFFIC_BRAKE * Math.max(0, coastDistance));
+        const target = blockedAhead ? 0 : Math.min(car.cruise, coastLimit);
+        car.v = approachSpeed(car.v, target, TRAFFIC_ACCEL, TRAFFIC_BRAKE, dt);
+        const x = car.x + fx * car.v * dt, z = car.z + fz * car.v * dt;
+        if (peopleBlockCar(car, x, z)) car.v = 0;
+        else { car.x = x; car.z = z; }
+      }
+    }
+
+    if (game.car && car !== game.car && dist2D(car, game.car) < 3.1) {
+      const driven = game.car;
+      const pushAngle = Math.atan2(driven.x - car.x, driven.z - car.z);
+      const speed = Math.abs(driven.v);
+      const impactSpeed = car.v * Math.cos(car.a - pushAngle) - driven.v * Math.cos(driven.a - pushAngle);
+      moveWithCollision(driven, Math.sin(pushAngle) * 0.54, Math.cos(pushAngle) * 0.54, 1.34);
+      if (impactSpeed > 6) sound.crash(game.time, impactSpeed);
+      if (speed > 17 && car.kind === 'traffic' && game.crashCooldown === 0) {
+        game.crashCooldown = 1.7;
+        addHeat();
+        say('Traffic collision reported.');
+      }
+      if (impactSpeed >= WRECK_IMPACT) {
+        markWreck(car);
+        if (cheats.noCrash || game.demo) driven.v *= 0.53;
+        else wreckPlayerCar();
+      } else {
+        driven.v *= 0.53;
+      }
+    }
+  }
+
+}
+
+function updatePursuit(dt) {
+  const actor = getActor();
+  if (game.heat > 0) {
+    game.copCooldown -= dt;
+    if (game.cops.length < game.heat && game.copCooldown <= 0) {
+      spawnCopNear(actor);
+      game.copCooldown = 2.6;
+    }
+
+    let spotted = false;
+    let busted = false;
+    for (const cop of game.cops) {
+      const d = dist2D(cop, actor);
+      if (d < 48 && hasLineOfSight(cop, actor, 0.3)) spotted = true;
+
+      const wp = findWaypoint(cop, actor);
+      const desired = Math.atan2(wp.x - cop.x, wp.z - cop.z);
+      // Tire grip caps the cop's turn rate, as it does the player's.
+      const copTurnRate = Math.min(3.9, TIRE_GRIP_G * GRAVITY / Math.max(cop.v, MIN_GRIP_SPEED));
+      cop.a += clamp(angleDiff(cop.a, desired), -copTurnRate * dt, copTurnRate * dt);
+      cop.v = approachSpeed(cop.v, d < 12 ? 13 : 29 + game.heat * 2, COP_ACCEL, COP_BRAKE, dt);
+
+      const dx = Math.sin(cop.a) * cop.v * dt, dz = Math.cos(cop.a) * cop.v * dt;
+      const blockedByCar = game.cars.some(other => {
+        if (other === cop || other === game.car) return false;
+        const x = cop.x - other.x, z = cop.z - other.z;
+        const next = (x + dx) ** 2 + (z + dz) ** 2;
+        return next < 3.1 ** 2 && next < x * x + z * z;
+      });
+      if (blockedByCar || peopleBlockCar(cop, cop.x + dx, cop.z + dz)) {
+        cop.v = 0;
+      } else if (moveWithCollision(cop, dx, dz, 1.15)) {
+        cop.v *= 0.3;
+      }
+      if (d < 3.8 && (game.car ? Math.abs(game.car.v) < 9 : !game.player.air)) {
+        busted = true;
+      }
+    }
+
+    game.unseenTime = spotted ? 0 : game.unseenTime + dt;
+    if (busted) {
+      beginArrest();
+    } else if (game.unseenTime > 10) {
+      game.heat = 0;
+      endPursuit();
+      game.copCooldown = 0;
+      say('Patrol lost.', 3.2, 'escaped');
+    }
+  }
+
+}
+
+function updateMission(dt) {
+  const mission = game.mission;
+  const target = getMissionTarget();
+  if (game.stage < 0) {
+    if (game.car && dist2D(game.car, target) < 5) {
+      game.stage = 0;
+      game.timer = mission.time;
+      say(`${mission.name} started.`, 3.2, 'start');
+    }
+  } else {
+    game.timer -= dt;
+    if (game.timer <= 0) {
+      game.stage = -1;
+      say('Time expired. Return to the pickup.', 3.2, 'fail');
+    } else if (game.car && dist2D(game.car, target) < 5.5) {
+      game.stage++;
+      if (game.stage === mission.stops.length) {
+        game.cash += mission.pay;
+        game.stage = -1;
+        game.mission = generateMission(getActor());
+        say(`Delivery complete. +$${mission.pay}`, 3.2, 'complete');
+      } else {
+        say('Checkpoint reached.', 3.2, 'checkpoint');
+      }
+    }
+  }
+}
+
+// ============================================================================
+// Dynamic Meshes & Rendering
+// ============================================================================
+
+const CAR_SHADOW = shade(PALETTE.asphalt, 0.62);
+const PED_SHADOW = shade(PALETTE.asphalt, 0.76);
+
+function appendCarMesh(mesh, car) {
+  const sin = Math.sin(car.a);
+  const cos = Math.cos(car.a);
+  const part = (lx, y, lz, w, h, d, color) =>
+    addBox(mesh, car.x + lx * cos + lz * sin, y, car.z - lx * sin + lz * cos, w, h, d, color, car.a);
+
+  if (car.kind === 'wreck') {
+    // A shorter, crooked front end and dark windows distinguish wrecks at a glance.
+    addPlane(mesh, car.x, car.z, 2.55, 4.55, CAR_SHADOW, 0.06, car.a);
+    part(0, 0.32, -0.56, 2.09, 0.64, 3.32, car.color);
+    part(0.12, 0.31, 1.25, 1.76, 0.34, 0.94, car.color);
+    part(0.09, 0.67, 1.31, 1.21, 0.32, 0.66, PALETTE.dark);
+    addTaperBox(mesh, car.x + 1.02 * sin - 0.36 * cos, 0.7,
+      car.z + 1.02 * cos + 0.36 * sin, 1.23, 0.91, 0.10, 0.64, 1.20, car.color, car.a + 0.24);
+    part(-0.06, 0.96, -0.46, 1.73, 0.43, 1.93, PALETTE.dark);
+    addBox(mesh, car.x - 0.48 * sin - 0.10 * cos, 1.39,
+      car.z - 0.48 * cos + 0.10 * sin, 1.65, 0.12, 1.29, car.color, car.a - 0.13);
+    part(0.48, 0.22, 1.83, 1.06, 0.15, 0.20, PALETTE.dark);
+    for (const x of [-0.86, 0.86]) {
+      part(x, 0.13, -1.42, 0.58, 0.62, 0.80, PALETTE.dark);
+      part(x, 0.12, x < 0 ? 0.97 : 1.36, 0.57, 0.53, 0.78, PALETTE.dark);
+    }
+    return;
+  }
+
+  if (car.slick) {
+    const taper = (lx, y, lz, wb, wf, hb, hf, d, color) =>
+      addTaperBox(mesh, car.x + lx * cos + lz * sin, y, car.z - lx * sin + lz * cos, wb, wf, hb, hf, d, color, car.a);
+
+    addPlane(mesh, car.x, car.z, 2.52, 5.05, CAR_SHADOW, 0.06, car.a);
+
+    // Wedge nose, mid body, and taller rear deck
+    taper(0, 0.34,  1.65, 2.04, 1.56, 0.62, 0.26, 1.32, car.color);
+    taper(0, 0.34,  0.00, 2.12, 2.04, 0.72, 0.62, 2.00, car.color);
+    taper(0, 0.34, -1.62, 1.98, 2.12, 0.78, 0.72, 1.26, car.color);
+
+    // Raked windshield, greenhouse, roof cap, and fastback rear glass
+    taper(0, 0.94,  0.54, 1.62, 1.70, 0.56, 0.04, 0.96, PALETTE.glass);
+    taper(0, 0.98, -0.34, 1.54, 1.62, 0.52, 0.54, 0.84, PALETTE.glass);
+    taper(0, 1.50, -0.34, 1.48, 1.56, 0.09, 0.09, 0.88, car.color);
+    taper(0, 1.00, -1.24, 1.56, 1.54, 0.12, 0.50, 0.98, PALETTE.glass);
+
+    // Front splitter, rear diffuser, and full-width red taillight bar
+    part(0, 0.28,  2.30, 1.64, 0.09, 0.24, PALETTE.dark);
+    part(0, 0.32, -2.26, 1.88, 0.24, 0.16, PALETTE.dark);
+    part(0, 0.88, -2.26, 1.84, 0.16, 0.09, PALETTE.sirenRedOn);
+
+    // Rear aero wing
+    part(-0.66, 1.08, -2.02, 0.10, 0.34, 0.22, PALETTE.dark);
+    part( 0.66, 1.08, -2.02, 0.10, 0.34, 0.22, PALETTE.dark);
+    part( 0.00, 1.40, -2.08, 1.98, 0.08, 0.36, PALETTE.dark);
+
+    // Wheels & bright front headlights
+    for (const x of [-0.88, 0.88]) {
+      part(x, 0.15, -1.42, 0.56, 0.66, 0.84, PALETTE.dark);
+      part(x, 0.15,  1.38, 0.54, 0.62, 0.80, PALETTE.dark);
+    }
+    // Headlights stand 0.05 m proud of the nose front, as on the sedan: with
+    // their front face level with the nose front, the two faces fought for
+    // depth and the lights flickered.
+    for (const x of [-0.5, 0.5]) {
+      part(x, 0.38, 2.32, 0.44, 0.20, 0.08, PALETTE.sunCore);
+    }
+    return;
+  }
+
+  // Standard sedan for traffic, parked cars, and police
+  addPlane(mesh, car.x, car.z, 2.52, 4.97, CAR_SHADOW, 0.06, car.a);
+  part(0, 0.43,  0,    2.08, 0.69, 4.48, car.color);
+  part(0, 1.11, -0.40, 1.74, 0.55, 2.02, PALETTE.glass);
+  part(0, 1.64, -0.50, 1.65, 0.09, 1.32, car.color);
+  part(0, 0.43, -2.24, 2.03, 0.22, 0.12, PALETTE.dark);
+  part(0, 0.43,  2.24, 2.03, 0.22, 0.12, PALETTE.dark);
+  part(0, 0.66,  2.25, 0.86, 0.28, 0.08, PALETTE.dark);
+  part(0, 0.72, -2.25, 0.44, 0.18, 0.07, PALETTE.white);
+
+  for (const x of [-0.85, 0.85]) {
+    part(x, 0.15, -1.42, 0.59, 0.64, 0.82, PALETTE.dark);
+    part(x, 0.15,  1.35, 0.59, 0.64, 0.82, PALETTE.dark);
+  }
+  for (const x of [-0.74, 0.74]) {
+    part(x, 0.73,  2.25, 0.44, 0.22, 0.08, PALETTE.sunCore);
+    part(x, 0.78, -2.25, 0.54, 0.20, 0.08, PALETTE.sirenRedOn);
+  }
+
+  if (game.policeFleet.includes(car)) {
+    for (const x of [-1.045, 1.045]) {
+      part(x, 0.56, -0.35, 0.035, 0.44, 1.58, PALETTE.dark);
+      part(x * 1.025, 0.66, -0.35, 0.025, 0.19, 0.28, PALETTE.white);
+    }
+    const active = car === game.car || game.cops.includes(car);
+    const flash = Math.floor(game.time * 9) % 2 === 1;
+    part(0,     1.73, -0.50, 1.35, 0.11, 0.26, PALETTE.dark);
+    part(-0.42, 1.84, -0.50, 0.43, 0.16, 0.24, active && flash ? PALETTE.sirenRedOn : PALETTE.sirenRedOff);
+    part( 0.42, 1.84, -0.50, 0.43, 0.16, 0.24, active && !flash ? PALETTE.sirenBlueOn : PALETTE.sirenBlueOff);
+  }
+}
+
+function appendHumanMesh(mesh, person, shirtColor) {
+  const a = person.a || 0;
+  const sin = Math.sin(a);
+  const cos = Math.cos(a);
+  const lift = person.air ? Math.max(0, person.air.y) : 0;
+  const swing = person.air ? 0.26 : person.moving ? Math.sin(person.stride) * 0.22 : 0;
+  const part = (lx, y, lz, w, h, d, color) =>
+    addBox(mesh, person.x + lx * cos + lz * sin, y + lift, person.z - lx * sin + lz * cos, w, h, d, color, a);
+
+  addPlane(mesh, person.x, person.z, 0.72, 0.56, PED_SHADOW, 0.245, a);
+  part(-0.14, 0.13,  swing, 0.24, 0.63, 0.26, PALETTE.dark);
+  part( 0.14, 0.13, -swing, 0.24, 0.63, 0.26, PALETTE.dark);
+  part( 0,    0.74,  0,     0.56, 0.62, 0.39, shirtColor);
+  part(-0.35, 0.65, -swing, 0.14, 0.56, 0.18, shirtColor);
+  part( 0.35, 0.65,  swing, 0.14, 0.56, 0.18, shirtColor);
+  part( 0,    1.36,  0,     0.35, 0.34, 0.33, PALETTE.skin);
+  part( 0,    1.65, -0.025, 0.38, 0.11, 0.35, PALETTE.dark);
+  // Eyes on the front of the head (+lz is the facing direction): white with a
+  // dark pupil that stands slightly proud of the white so it stays visible.
+  for (const lx of [-0.085, 0.085]) {
+    part(lx, 1.47, 0.165, 0.10, 0.09, 0.03, PALETTE.white);
+    part(lx, 1.48, 0.18, 0.05, 0.06, 0.03, PALETTE.dark);
+  }
+}
+
+function appendBeaconMesh(mesh, target) {
+  const radius = 4.4 + 0.22 * Math.sin(game.time * 4);
+  const inner = radius - 0.23;
+  const br = PALETTE.beacon[0], bg = PALETTE.beacon[1], bb = PALETTE.beacon[2];
+
+  for (let i = 0; i < 20; i++) {
+    const a = (i * TAU) / 20;
+    const b = ((i + 1) * TAU) / 20;
+    const ca = Math.cos(a), sa = Math.sin(a);
+    const cb = Math.cos(b), sb = Math.sin(b);
+    pushQuad(
+      mesh,
+      target.x + ca * radius, 0.075, target.z + sa * radius,
+      target.x + ca * inner,  0.075, target.z + sa * inner,
+      target.x + cb * inner,  0.075, target.z + sb * inner,
+      target.x + cb * radius, 0.075, target.z + sb * radius,
+      br, bg, bb,
+    );
+  }
+
+  const baseY = 3.6 + Math.sin(game.time * 3) * 0.42;
+  const midY = baseY + 1.13;
+  const topY = baseY + 2.4;
+  const spin = game.time * 1.45;
+
+  for (let i = 0; i < 4; i++) {
+    const a0 = spin + (i * TAU) / 4;
+    const a1 = spin + ((i + 1) * TAU) / 4;
+    const ux = target.x + Math.cos(a0) * 1.2;
+    const uz = target.z + Math.sin(a0) * 1.2;
+    const wx = target.x + Math.cos(a1) * 1.2;
+    const wz = target.z + Math.sin(a1) * 1.2;
+    const f = 0.72 + i * 0.12;
+    const r = br * f, g = bg * f, b = bb * f;
+    pushTri(mesh, ux, midY, uz, target.x, topY, target.z, wx, midY, wz, r, g, b);
+    pushTri(mesh, ux, midY, uz, wx, midY, wz, target.x, baseY, target.z, r, g, b);
+  }
+}
+
+function appendShoreFoam(mesh) {
+  const halfX = WORLD_END_X / 2;
+  const halfZ = WORLD_END_Z / 2;
+  // Foam washes in and out across the water line on the sloped beach.
+  const swell = Math.sin(game.time * 1.8) * 1.6;
+  const spanX = WORLD_END_X + 2 * WORLD_PAD + 2 * WATER_LINE_OUT + swell;
+  const spanZ = WORLD_END_Z + 2 * WORLD_PAD + 2 * WATER_LINE_OUT + swell;
+  const thick = 2.6;
+  const y = WATER_Y + 0.1;
+
+  addPlane(mesh, halfX, halfZ - spanZ / 2, spanX + thick, thick, PALETTE.foam, y);
+  addPlane(mesh, halfX, halfZ + spanZ / 2, spanX + thick, thick, PALETTE.foam, y);
+  addPlane(mesh, halfX - spanX / 2, halfZ, thick, spanZ + thick, PALETTE.foam, y);
+  addPlane(mesh, halfX + spanX / 2, halfZ, thick, spanZ + thick, PALETTE.foam, y);
+}
+
+function buildSkyMesh(mesh, eye, inView) {
+  mesh.reset();
+
+  // Distant sun anchored to camera so it sits at infinity
+  const sunDist = 620;
+  const sx = eye[0] + SUN_DIR[0] * sunDist;
+  const sy = eye[1] + SUN_DIR[1] * sunDist;
+  const sz = eye[2] + SUN_DIR[2] * sunDist;
+  const sunAngle = Math.atan2(SUN_DIR[0], SUN_DIR[2]);
+  addBox(mesh, sx, sy - 26, sz, 52, 52, 52, PALETTE.sunHalo, sunAngle);
+  addBox(mesh, sx - SUN_DIR[0] * 14, sy - 18, sz - SUN_DIR[2] * 14, 36, 36, 36, PALETTE.sunCore, sunAngle);
+
+  // Drifting clouds (frustum + adaptive distance culled)
+  for (let i = 0; i < clouds.length; i++) {
+    const cloud = clouds[i];
+    if (!inView(cloud, perf.cloudDist, 55)) continue;
+    const puffs = cloud.puffs;
+    for (let j = 0; j < puffs.length; j++) {
+      const puff = puffs[j];
+      addBox(mesh, cloud.x + puff.dx, cloud.y + puff.dy, cloud.z + puff.dz, puff.w, puff.h, puff.d, PALETTE.cloud);
+    }
+  }
+}
+
+// Satellite camera height in meters: proportional to speed, so that the road
+// ahead stays on screen (175 m, 575 ft, at 98 mph), and never below about
+// the height of a building, which is also the height on foot.
+const SATELLITE_HEIGHT_PER_SPEED = 175 / 44;
+const SATELLITE_MIN_HEIGHT = 25;
+const SATELLITE_FOG_SCALE = 0.35;
+const CHASE_FAR_DISTANCE = 760;
+
+function render(dt) {
+  const dpr = Math.min(devicePixelRatio || 1, perf.dprCap);
+  const w = Math.max(1, Math.round(viewCanvas.clientWidth * dpr));
+  const h = Math.max(1, Math.round(viewCanvas.clientHeight * dpr));
+  if (w !== renderer.width || h !== renderer.height) {
+    viewCanvas.width = renderer.width = w;
+    viewCanvas.height = renderer.height = h;
+    gl.viewport(0, 0, w, h);
+  }
+
+  const actor = getActor();
+  const target = getMissionTarget();
+
+  // Chase camera with spatial-grid building occlusion pullback
+  if (game.car) {
+    const reverseFlip = !game.camSatellite && game.car.v < -2 ? Math.PI : 0;
+    game.camYaw += angleDiff(game.camYaw, game.car.a + reverseFlip) * Math.min(1, dt * 5);
+  } else {
+    game.camYaw = game.player.a;
+  }
+  if (game.demo && !game.camSatellite && game.time < DEMO_ROADSIDE_FROM) {
+    // The demo's chase camera rides ahead of the car, looking back at it,
+    // so the police following behind stay in view; from behind the car,
+    // even 35 degrees to the side, they were out of the frame.
+    game.camOrbit = DEMO_CHASE_ORBIT;
+  } else if (!game.camDragging) {
+    game.camOrbit *= Math.exp(-dt * (game.car ? 1.75 : 7));
+  }
+
+  // The demo's last shot is a fixed camera beside the road, looking at the car;
+  // it is expressed as a chase camera whose angle, distance, and lift land
+  // exactly on that point, so culling and the look-at work unchanged.
+  const roadside = demoRoadsideEye();
+  const focusY = game.car ? 1.15 : 1.38;
+  const camAngle = roadside ? Math.atan2(actor.x - roadside.x, actor.z - roadside.z) : game.camYaw + game.camOrbit;
+  // The satellite view looks down at 45 degrees from high above and behind,
+  // so the camera is as far behind the actor as it is high.
+  const satelliteHeight = Math.max(SATELLITE_MIN_HEIGHT, game.car ? Math.abs(game.car.v) * SATELLITE_HEIGHT_PER_SPEED : 0);
+  const camDist = roadside ? Math.hypot(actor.x - roadside.x, actor.z - roadside.z)
+    : game.camSatellite ? satelliteHeight : game.car ? 10.4 : 5.7;
+  const camLift = roadside ? roadside.y - focusY : game.camSatellite ? satelliteHeight : game.car ? 4.1 : 2.85;
+  const sin = Math.sin(camAngle);
+  const cos = Math.cos(camAngle);
+
+  // The satellite camera pulls in for buildings too, because at its lowest
+  // height, about a building's, it would otherwise end up inside one.
+  // The roadside camera stands on open ground and never moves.
+  let pull = 1;
+  for (let t = 0.12; t <= 1.001 && !roadside; t += 0.08) {
+    if (isCameraBlocked(actor.x - sin * camDist * t, focusY + camLift * t, actor.z - cos * camDist * t)) {
+      pull = Math.max(0.1, t - 0.1);
+      break;
+    }
+  }
+
+  const desiredX = actor.x - sin * camDist * pull;
+  const desiredY = focusY + camLift * pull;
+  const desiredZ = actor.z - cos * camDist * pull;
+  if (!game.camEye || pull < 1 || roadside) {
+    game.camEye = [desiredX, desiredY, desiredZ];
+  } else {
+    const blend = Math.min(1, dt * (game.car ? 13 : 16));
+    game.camEye[0] = lerp(game.camEye[0], desiredX, blend);
+    game.camEye[1] = lerp(game.camEye[1], desiredY, blend);
+    game.camEye[2] = lerp(game.camEye[2], desiredZ, blend);
+  }
+
+  const lookAhead = game.camSatellite || roadside ? 0 : game.car ? 3 : 1.25;
+  // The satellite view's top edge looks down at 45 - 31 = 14 degrees, so it
+  // meets the sea at height / sin(14 degrees); a fixed far distance cut the
+  // sea off in a straight line below the sky at high speed.
+  const farDistance = game.camSatellite
+    ? Math.max(CHASE_FAR_DISTANCE, game.camEye[1] / Math.sin(Math.PI / 4 - 0.54) * 1.1)
+    : CHASE_FAR_DISTANCE;
+  const vp = updateViewProjMatrix(game.camEye, actor.x + sin * lookAhead, focusY + 0.24, actor.z + cos * lookAhead, w / h, farDistance);
+
+  // Frustum + adaptive distance culling helper. The satellite camera stands
+  // far behind the actor and looks down, so it adds its back distance to the
+  // draw distance and widens the side slope, because the ground under a
+  // tilted view is farther away, and so wider, than straight ahead.
+  const maxSideSlope = Math.tan(0.54) * (w / h) * (game.camSatellite ? 1.9 : 1.25);
+  const extraDist = game.camSatellite ? camDist : 0;
+  const inView = (obj, maxDist, pad) => {
+    const dx = obj.x - game.camEye[0];
+    const dz = obj.z - game.camEye[2];
+    const fwd = dx * sin + dz * cos;
+    if (fwd < -pad || fwd > maxDist + extraDist) return false;
+    const side = Math.abs(dx * cos - dz * sin);
+    return side <= Math.max(pad, fwd * maxSideSlope + pad);
+  };
+
+  // Build dynamic world geometry (reusable Float32Array, zero GC)
+  dynMesh.reset();
+  appendShoreFoam(dynMesh);
+  appendBeaconMesh(dynMesh, target);
+  for (let i = 0; i < game.peds.length; i++) {
+    const ped = game.peds[i];
+    if (inView(ped, perf.cullDist, 10)) appendHumanMesh(dynMesh, ped, ped.color);
+  }
+  for (let i = 0; i < game.cars.length; i++) {
+    const car = game.cars[i];
+    const drawDistance = perf.cullDist + (car.kind === 'cop' ? 80 : 0);
+    if (car === game.car || inView(car, drawDistance, 12)) appendCarMesh(dynMesh, car);
+  }
+  if (!game.car) appendHumanMesh(dynMesh, game.player, PALETTE.mint);
+
+  // Build sky (sun + clouds) geometry. The satellite camera flies at or
+  // above cloud height, so clouds would hide the street.
+  if (game.camSatellite) skyMesh.reset();
+  else buildSkyMesh(skyMesh, game.camEye, inView);
+
+  // Draw static island, dynamic entities, and sky
+  eyeUniform[0] = game.camEye[0];
+  eyeUniform[1] = game.camEye[1];
+  eyeUniform[2] = game.camEye[2];
+
+  gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+  gl.uniformMatrix4fv(renderer.uVP, false, vp);
+  gl.uniform3fv(renderer.uEye, eyeUniform);
+
+  // The satellite camera is over 100 m from the street, where full fog
+  // would haze the whole view.
+  gl.uniform1f(renderer.uFogScale, game.camSatellite ? SATELLITE_FOG_SCALE : 1.0);
+  bindVertexBuffer(renderer.staticBuf);
+  gl.drawArrays(gl.TRIANGLES, 0, renderer.staticVerts);
+
+  bindVertexBuffer(renderer.dynamicBuf);
+  gl.bufferData(gl.ARRAY_BUFFER, dynMesh.view(), gl.DYNAMIC_DRAW);
+  gl.drawArrays(gl.TRIANGLES, 0, dynMesh.len / 6);
+
+  gl.uniform1f(renderer.uFogScale, 0.12);
+  bindVertexBuffer(renderer.skyBuf);
+  gl.bufferData(gl.ARRAY_BUFFER, skyMesh.view(), gl.DYNAMIC_DRAW);
+  gl.drawArrays(gl.TRIANGLES, 0, skyMesh.len / 6);
+
+  // Update HUD (skip unchanged DOM text writes)
+
+
+  const bearing = -angleDiff(camAngle, Math.atan2(target.x - actor.x, target.z - actor.z));
+  hudEls.arrow.style.transform = `rotate(${bearing}rad)`;
+
+
+  const mission = game.mission;
+  const jobText = `${mission.name} · ` + (
+    game.stage < 0
+      ? 'Drive to gold pickup'
+      : `Checkpoint ${game.stage + 1}/${mission.stops.length} · ${Math.ceil(game.timer)}s`
+  );
+  if (hudCache.job !== jobText) {
+    hudCache.job = jobText;
+    hudEls.job.textContent = jobText;
+  }
+
+  const speedText = game.car ? `${Math.round(Math.abs(game.car.v) * 2.24)} mph` : 'On foot';
+  const stars = game.heat ? `  /  ${'★'.repeat(game.heat)}` : '';
+  const statsText = `$${game.cash}  /  ${speedText}  /  ${Math.round(dist2D(actor, target))} m  /  ${perf.displayFps} fps${stars}`;
+  if (hudCache.stats !== statsText) {
+    hudCache.stats = statsText;
+    hudEls.stats.textContent = statsText;
+  }
+
+  const prompt = game.paused
+    ? 'Paused · Esc to resume'
+    : game.demo
+      ? DEMO_PROMPT
+    : game.time < game.noteUntil
+      ? game.note
+      : game.car
+        ? (Math.abs(game.car.v) < 8 ? 'E · Exit vehicle' : '')
+        : (() => {
+            const nearby = findNearbyCar();
+            if (!nearby) return '';
+            return game.policeFleet.includes(nearby) ? 'E · Commandeer police car' : 'E · Enter vehicle';
+          })();
+  if (hudCache.msg !== prompt) {
+    hudCache.msg = prompt;
+    hudEls.msg.hidden = !prompt;
+    hudEls.msg.textContent = prompt;
+  }
+
+  const shownSteer = mouseSteer();
+  if (hudCache.steerWheel !== shownSteer) {
+    hudCache.steerWheel = shownSteer;
+    const trackWidth = hudEls.steerTrack.clientWidth;
+    hudEls.steerDot.style.transform = `translateX(${shownSteer * trackWidth / 2}px)`;
+  }
+}
+
+// ============================================================================
+// Input & Boot
+// ============================================================================
+
+window.addEventListener('keydown', e => {
+  const k = e.key.toLowerCase();
+  if (!TRACKED_KEYS.has(k) || e.ctrlKey || e.metaKey || e.altKey) return;
+  e.preventDefault();
+
+  if (!e.repeat && !sound.muted && k !== 'm') sound.activate();
+  if (k === 'escape' && !e.repeat) {
+    game.paused = !game.paused;
+    keys.clear(); clearDriveMouse();
+    game.interactQueued = false;
+  } else if (k === 'm' && !e.repeat) {
+    sound.toggleMute();
+  } else if (k === 'r' && !e.repeat) {
+    resetGame();
+  }
+
+  if (!game.paused) {
+    keys.add(k);
+    // A steering key hands steering to the keyboard until the mouse moves;
+    // the captured hidden cursor restarts at the center.
+    if (STEER_KEYS.has(k)) Object.assign(driveMouse, { steer: 0, steerActive: false });
+    if (k === 'e' && !e.repeat) game.interactQueued = true;
+    if (k === 'c' && !e.repeat) {
+      game.camSatellite = !game.camSatellite;
+      game.camEye = null;
+    }
+  }
+});
+
+window.addEventListener('keyup', e => keys.delete(e.key.toLowerCase()));
+window.addEventListener('blur', () => {
+  keys.clear(); clearDriveMouse();
+  game.camDragging = false;
+  game.interactQueued = false;
+  sound.update();
+});
+window.addEventListener('pointerdown', () => {
+  if (!sound.muted) sound.activate();
+});
+document.addEventListener('visibilitychange', () => sound.update());
+
+viewCanvas.addEventListener('contextmenu', e => e.preventDefault());
+viewCanvas.addEventListener('mousedown', e => {
+  if (!game.paused && (e.button === 0 || e.button === 2)) {
+    e.preventDefault();
+    syncMouseActor();
+    driveMouse.buttons = e.buttons & 3;
+  }
+});
+window.addEventListener('mouseup', e => {
+  driveMouse.buttons &= e.buttons;
+  if (e.button === 1) game.camDragging = false;
+});
+viewCanvas.addEventListener('auxclick', e => { if (e.button === 1) e.preventDefault(); });
+viewCanvas.addEventListener('pointerdown', e => {
+  if (!game.paused && e.button === 1) {
+    e.preventDefault();
+    game.camDragging = true;
+    viewCanvas.setPointerCapture(e.pointerId);
+  }
+});
+viewCanvas.addEventListener('lostpointercapture', () => { game.camDragging = false; });
+// Mouse steering works like a wheel, in a car and on foot: the cursor's
+// horizontal offset from the canvas center (above the character) sets the
+// steering, so a steady turn needs no mouse travel. Movement-based turning made
+// the uncaptured cursor stop at the screen edge, and made the entry point of
+// the cursor act as the center.
+const MOUSE_STEER_FULL_LOCK_FRACTION = 0.6;
+function mouseSteerSpanPixels() {
+  return viewCanvas.getBoundingClientRect().width / 2 * MOUSE_STEER_FULL_LOCK_FRACTION;
+}
+// Listening on window keeps steering while the uncaptured cursor is outside the canvas.
+window.addEventListener('pointermove', e => {
+  if (game.paused || e.pointerType !== 'mouse') return;
+  syncMouseActor();
+  const dx = clamp(e.movementX || 0, -120, 120);
+  const moved = (e.movementX || 0) !== 0 || (e.movementY || 0) !== 0;
+  if (game.camDragging || (e.buttons & 4)) {
+    driveMouse.steer = 0;
+    game.camOrbit -= dx * 0.008;
+    game.camEye = null;
+    return;
+  }
+  if (moved) driveMouse.steerActive = true;
+  if (document.pointerLockElement === viewCanvas) {
+    // A captured cursor has no position, so movement drives a hidden cursor.
+    driveMouse.steer = clamp(driveMouse.steer + dx / mouseSteerSpanPixels(), -1, 1);
+  } else {
+    const rect = viewCanvas.getBoundingClientRect();
+    const offsetPixels = e.clientX - (rect.left + rect.width / 2);
+    driveMouse.steer = clamp(offsetPixels / mouseSteerSpanPixels(), -1, 1);
+  }
+});
+viewCanvas.addEventListener('dblclick', () => {
+  if (game.paused || document.pointerLockElement === viewCanvas) return;
+  try { viewCanvas.requestPointerLock?.()?.catch(() => {}); } catch (_) { /* Unlocked input still works. */ }
+});
+document.addEventListener('pointerlockchange', () => {
+  if (document.pointerLockElement !== viewCanvas) {
+    clearDriveMouse();
+    game.camDragging = false;
+  }
+});
+viewCanvas.addEventListener('webglcontextlost', e => {
+  e.preventDefault();
+  showError('WebGL context lost. Reload to restart.');
+});
+
+function showError(text) {
+  $('error').hidden = false;
+  $('error').textContent = text;
+  document.body.dataset.game = 'error';
+}
+
+try {
+  initWebGL();
+  const cityMesh = buildIslandMesh();
+  bindVertexBuffer(renderer.staticBuf);
+  gl.bufferData(gl.ARRAY_BUFFER, cityMesh.view(), gl.STATIC_DRAW);
+  renderer.staticVerts = cityMesh.len / 6;
+
+  resetGame();
+  startDemo();
+  render(0.016);
+  document.body.dataset.game = 'ready';
+
+  let lastTime = performance.now();
+  function frame(now) {
+    const rawDt = (now - lastTime) / 1000;
+    const dt = clamp(rawDt, 0, 0.05);
+    lastTime = now;
+    perf.tick(rawDt);
+    if (!game.paused) {
+      const steps = Math.max(1, Math.ceil(dt * 70));
+      for (let i = 0; i < steps; i++) update(dt / steps);
+    }
+    render(dt);
+    sound.update();
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+} catch (err) {
+  showError(err.message);
+}
+</script>
+</body>
+</html>
