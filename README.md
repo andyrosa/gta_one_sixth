@@ -1,14 +1,14 @@
 # Small Theft Auto
 
-Play: https://andyrosa.github.io/small_theft_auto/ — press **C** for the satellite camera.
+Play: https://andyrosa.github.io/small_theft_auto/
 
 - [Player Manual](manual.md)
 - [Procedural Music Lab](https://andyrosa.github.io/small_theft_auto/music-lab/)
 
 ![Walking toward a city intersection](screenshots/walking-chase-police-intersection.png)
 ![Driving on the practice raceway with rearview mirror](screenshots/driving-chase-north-shore.png)
-![Satellite view stopped on the practice raceway](screenshots/driving-satellite-0-mph.png)
-![Satellite view at speed over the raceway, city, and shore](screenshots/driving-satellite-50-mph-shore-side.png)
+![Demo cutscene chase along the south shore road](screenshots/demo-chase-south-shore.png)
+![Demo cutscene satellite view over the island](screenshots/demo-chase-satellite-island.png)
 
 ## Cheat Codes
 

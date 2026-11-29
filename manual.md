@@ -79,7 +79,7 @@ The top-left HUD displays active heat as one to three stars alongside cash, spee
 ## Audio and Car Radio
 
 - Sound effects: synthesized multi-gear engine pitch with upshift dips, proximity-scaled police sirens, footsteps, car doors, soft and metallic crashes, streetlamp hits and ground impacts, and mission/WASTED cues.
-- Procedural car radio: the radio plays 13 synthesized multi-section songs across 13 styles (80s Synthwave, Roots-Rock Reggae, 70s Funk, 16-Bit Chiptune, Dance-Pop / Disco-Pop, Pop-Rock / Classic Rock, Rap / Hip-Hop, Hard Rock, Latin Pop / Reggaeton, EDM / Progressive House, Alt-Rock / Pop-Punk, Classic Country / Honky-Tonk, and Chicago Blues Shuffle). Entering a working civilian car selects a random song without repeating the song that played last. Entering a police cruiser starts on Zion Crossroads (Roots-Rock Reggae).
+- Procedural car radio: the radio plays 13 synthesized multi-section songs across 13 styles (80s Synthwave, Roots-Rock Reggae, 70s Funk, 16-Bit Chiptune, Dance-Pop / Disco-Pop, Pop-Rock / Classic Rock, Rap / Hip-Hop, Hard Rock, Latin Pop / Reggaeton, EDM / Progressive House, Alt-Rock / Pop-Punk, Classic Country / Honky-Tonk, and Chicago Blues Shuffle). Entering a working civilian car selects a random song without repeating the song that played last. Entering a police cruiser starts on Zion Crossroads (Roots-Rock Reggae), and the Demo mode chase plays Westside 808 (Rap / Hip-Hop).
 - Changing songs: pressing `N` or clicking or tapping `Next Song` in the top-right bar while driving a working car advances to the next song in the 13-song cycle and displays `Radio: <song title>` for 2.2 seconds.
 - Automatic silence: audio fades out automatically when the game is paused, muted, in a background tab, or unfocused.
 

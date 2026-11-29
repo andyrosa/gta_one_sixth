@@ -2844,6 +2844,8 @@ function buildIslandMesh() {
 }
 
 const RADIO_VOLUME = 0.6;
+const POLICE_RADIO_SONG_ID = 'zion-crossroads';
+const DEMO_RADIO_SONG_ID = 'westside-808';
 
 const FAMILY_GEARBOX = {
   upshift: [0.34, 0.68],
@@ -3114,7 +3116,8 @@ const sound = {
     if (runningCar !== this.radioCar) {
       this.radioCar = runningCar;
       this.radio = !runningCar ? null
-        : runningCar.police ? window.ProceduralMusic.getSongById('zion-crossroads')
+        : game.demo ? window.ProceduralMusic.getSongById(DEMO_RADIO_SONG_ID)
+        : runningCar.police ? window.ProceduralMusic.getSongById(POLICE_RADIO_SONG_ID)
         : window.ProceduralMusic.pickRandomSong(this.lastRadioId);
       if (this.radio) {
         this.lastRadioId = this.radio.id;
