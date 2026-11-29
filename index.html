@@ -54,6 +54,7 @@
     display: flex;
     align-items: center;
     gap: 12px;
+    pointer-events: auto;
   }
   #job { color: #ffcf78; }
   #stats { margin-top: 5px; color: #d3d6e7; font-variant-numeric: tabular-nums; }
@@ -120,7 +121,8 @@
   body.demo #touch-steer, body.demo #touch-right { display: none; }
   .touch-only { display: none; }
   body.touch .touch-only { display: flex; }
-  body.touch #help { display: none; }
+  body.touch #help, body.touch #btn-help { display: none; }
+  @media (hover: none) and (pointer: coarse) { #help, #btn-help { display: none; } }
   body.touch #top-hud {
     top: max(10px, env(safe-area-inset-top));
     left: max(10px, env(safe-area-inset-left));
@@ -139,29 +141,6 @@
     justify-content: flex-end;
     gap: 6px;
     pointer-events: auto;
-  }
-  #music-lab-link {
-    display: none;
-    align-self: center;
-    padding: 5px 9px;
-    border: 1px solid #dcd6ff22;
-    border-radius: 9px;
-    background: #14182b88;
-    color: #d3d6e799;
-    font: 500 11px/1 system-ui, sans-serif;
-    text-decoration: none;
-    white-space: nowrap;
-    transition: color 120ms ease, background 120ms ease, border-color 120ms ease;
-  }
-  body.demo #music-lab-link {
-    display: inline-flex;
-  }
-  #music-lab-link:hover,
-  #music-lab-link:focus-visible {
-    color: #f7f5fa;
-    background: #14182bd8;
-    border-color: #dcd6ff55;
-    text-decoration: underline;
   }
   #touch-bar {
     flex-wrap: wrap;
@@ -414,23 +393,23 @@
       </div>
     </section>
     <div id="top-controls">
-      <a id="music-lab-link" href="music-lab/index.html" target="_blank" rel="noopener">Procedural Music Lab</a>
+      <button id="btn-sound" type="button" class="touch-btn bar-btn">Sound</button>
       <button id="btn-skip" type="button" class="touch-btn bar-btn" hidden>Next Song</button>
+      <button id="btn-help" type="button" class="touch-btn bar-btn" aria-label="Toggle controls help" hidden>?</button>
       <button id="btn-tough" type="button" class="touch-btn bar-btn" hidden>Cheat</button>
       <div id="touch-bar" class="touch-only" aria-label="Game controls">
-        <button id="btn-sound" type="button" class="touch-btn bar-btn">Mute</button>
         <button id="btn-pause" type="button" class="touch-btn bar-btn">Pause</button>
         <button id="btn-restart" type="button" class="touch-btn bar-btn">Restart</button>
       </div>
     </div>
   </header>
 
-  <div id="help" class="panel">
+  <div id="help" class="panel" hidden>
     <b>W/S or Up/Down</b> forward / back · <b>A/D or Left/Right</b> turn · <b>E</b> enter / exit<br>
     <b>Shift</b> sprint · <b>Space</b> handbrake · <b>C</b> chase / satellite view<br>
     <b>Mouse up/down</b> gas / brake (walk / back) · <b>Mouse left/right</b> steer / turn<br>
     <b>Left click</b> chase / satellite view · <b>Right hold</b> handbrake<br>
-    <b>Middle-drag</b> look · <b>Double-click</b> capture mouse · <b>Esc</b> release / pause · <b>R</b> restart · <b>N</b> next song · <b>M</b> <span id="sound-state">mute</span>
+    <b>Middle-drag</b> look · <b>Double-click</b> capture mouse · <b>Esc</b> release / pause · <b>R</b> restart · <b>N</b> next song · <b>M</b> <span id="sound-state">mute</span> · <b>H</b> help
   </div>
 
   <div id="touch-steer" aria-label="Move and steer joystick">
@@ -465,1226 +444,21 @@
     <span id="arrest-detail"></span>
   </div>
 
-<script>
-(function (rootScope) {
-  'use strict';
-
-  const DEFAULT_CLIP_SECONDS = 5;
-  const LOOKAHEAD_SECONDS = 0.16;
-  const SCHEDULER_MS = 25;
-  const GAIN_FLOOR = 0.0001;
-  const STEPS_PER_BAR = 16;
-  const WAVESHAPER_SAMPLES = 1024;
-  const SOFT_CLIP_DRIVE = 1.35;
-  const OVERDRIVE_DRIVE = 4.6;
-  const OVERDRIVE_BIAS = 0.08;
-  const REVERB_SECONDS = 1.4;
-  const REVERB_DECAY = 3.2;
-  const REVERB_DAMP_ALPHA = 0.28;
-  const HAT_RATIOS = [263, 400, 421, 474, 587, 845];
-  const EARLY_TAPS = [0.019, 0.027, 0.036, 0.049, 0.063, 0.079];
-  const EARLY_GAINS = [0.42, 0.36, 0.29, 0.24, 0.19, 0.14];
-  const SECTION_LABELS = {
-    hookIntro: 'Intro Hook', verseA: 'Verse 1', verseB: 'Verse 2',
-    chorusA: 'Chorus', bridge: 'Bridge', chorusFinal: 'Final Chorus',
-  };
-
-  function midiToHz(midiNote) { return 440 * Math.pow(2, (midiNote - 69) / 12); }
-  function clampValue(value, minValue, maxValue) { return Math.max(minValue, Math.min(maxValue, value)); }
-
-  function makeFilter(audioCtx, filterType, freqHz, qVal, gainDb) {
-    const filter = audioCtx.createBiquadFilter();
-    filter.type = filterType;
-    filter.frequency.value = freqHz;
-    if (qVal !== undefined) { filter.Q.value = qVal; }
-    if (gainDb !== undefined) { filter.gain.value = gainDb; }
-    return filter;
-  }
-
-  function makeGain(audioCtx, gainVal) {
-    const node = audioCtx.createGain();
-    node.gain.value = gainVal;
-    return node;
-  }
-
-  function makePanner(audioCtx, panVal) {
-    const panner = audioCtx.createStereoPanner();
-    panner.pan.value = clampValue(panVal, -1, 1);
-    return panner;
-  }
-
-  function createNoiseBuffer(audioCtx, durationSeconds) {
-    const frameCount = Math.ceil(audioCtx.sampleRate * durationSeconds);
-    const buffer = audioCtx.createBuffer(1, frameCount, audioCtx.sampleRate);
-    const samples = buffer.getChannelData(0);
-    for (let sampleIndex = 0; sampleIndex < frameCount; sampleIndex++) { samples[sampleIndex] = Math.random() * 2 - 1; }
-    return buffer;
-  }
-
-  function createStereoImpulse(audioCtx) {
-    const sampleRate = audioCtx.sampleRate;
-    const frameCount = Math.ceil(sampleRate * REVERB_SECONDS);
-    const impulse = audioCtx.createBuffer(2, frameCount, sampleRate);
-    const preDelay = Math.floor(sampleRate * 0.018);
-    for (let chanIndex = 0; chanIndex < 2; chanIndex++) {
-      const data = impulse.getChannelData(chanIndex);
-      for (let tapIndex = 0; tapIndex < EARLY_TAPS.length; tapIndex++) {
-        const tapFrame = Math.floor((EARLY_TAPS[tapIndex] + chanIndex * 0.0023) * sampleRate);
-        if (tapFrame < frameCount) { data[tapFrame] += EARLY_GAINS[tapIndex] * (tapIndex % 2 === 0 ? 1 : -1); }
-      }
-      let lowpassState = 0;
-      for (let sampleIndex = preDelay; sampleIndex < frameCount; sampleIndex++) {
-        lowpassState += REVERB_DAMP_ALPHA * (Math.random() * 2 - 1 - lowpassState);
-        data[sampleIndex] += lowpassState * Math.exp(-REVERB_DECAY * ((sampleIndex - preDelay) / sampleRate)) * 0.45;
-      }
-    }
-    return impulse;
-  }
-
-  function makeCurve(drive, bias, normalize) {
-    const curve = new Float32Array(WAVESHAPER_SAMPLES);
-    const norm = normalize ? Math.tanh(drive) : 1;
-    const offset = bias ? Math.tanh(bias * drive) : 0;
-    for (let sampleIndex = 0; sampleIndex < WAVESHAPER_SAMPLES; sampleIndex++) {
-      const unitSample = (sampleIndex * 2) / (WAVESHAPER_SAMPLES - 1) - 1;
-      curve[sampleIndex] = (Math.tanh((unitSample + bias) * drive) - offset) / norm;
-    }
-    return curve;
-  }
-
-  function createAmpBus(audioCtx, overdriveCurve, preDrive, outGainVal, panVal, targetNode) {
-    const inputNode = makeGain(audioCtx, preDrive);
-    const shaper = audioCtx.createWaveShaper();
-    shaper.curve = overdriveCurve;
-    shaper.oversample = '2x';
-    const cabinetLp = makeFilter(audioCtx, 'lowpass', 2600, 0.8);
-    const midPeak = makeFilter(audioCtx, 'peaking', 1150, 1.2, 3.5);
-    const outGain = makeGain(audioCtx, outGainVal);
-    const panner = makePanner(audioCtx, panVal);
-    inputNode.connect(shaper);
-    shaper.connect(cabinetLp);
-    cabinetLp.connect(midPeak);
-    midPeak.connect(outGain);
-    outGain.connect(panner);
-    panner.connect(targetNode);
-    return inputNode;
-  }
-
-  function createEngine(existingCtx, destinationNode, initialVolume) {
-    const AudioCtor = rootScope.AudioContext || rootScope.webkitAudioContext;
-    const audioCtx = existingCtx || new AudioCtor();
-
-    const masterInput = makeGain(audioCtx, 1.0);
-    const lowShelf = makeFilter(audioCtx, 'lowshelf', 95, undefined, 1.5);
-    const highShelf = makeFilter(audioCtx, 'highshelf', 8500, undefined, 1.2);
-    const compressor = audioCtx.createDynamicsCompressor();
-    compressor.threshold.value = -14;
-    compressor.knee.value = 18;
-    compressor.ratio.value = 3.5;
-    compressor.attack.value = 0.008;
-    compressor.release.value = 0.18;
-    const softClip = audioCtx.createWaveShaper();
-    softClip.curve = makeCurve(SOFT_CLIP_DRIVE, 0, true);
-    softClip.oversample = '2x';
-    const masterGain = makeGain(audioCtx, clampValue(initialVolume, 0, 1));
-    masterInput.connect(lowShelf);
-    lowShelf.connect(highShelf);
-    highShelf.connect(compressor);
-    compressor.connect(softClip);
-    softClip.connect(masterGain);
-    masterGain.connect(destinationNode || audioCtx.destination);
-
-    const reverbInput = makeGain(audioCtx, 1.0);
-    const convolver = audioCtx.createConvolver();
-    convolver.buffer = createStereoImpulse(audioCtx);
-    const reverbReturn = makeGain(audioCtx, 0.9);
-    reverbInput.connect(convolver);
-    convolver.connect(reverbReturn);
-    reverbReturn.connect(masterInput);
-
-    const delayInput = makeGain(audioCtx, 1.0);
-    const leftDelay = audioCtx.createDelay(1.0);
-    const rightDelay = audioCtx.createDelay(1.0);
-    leftDelay.delayTime.value = 0.28;
-    rightDelay.delayTime.value = 0.42;
-    const delayBand = makeFilter(audioCtx, 'bandpass', 1600, 1.1);
-    const delayFb = makeGain(audioCtx, 0.34);
-    const leftPan = makePanner(audioCtx, -0.65);
-    const rightPan = makePanner(audioCtx, 0.65);
-    const delayReturn = makeGain(audioCtx, 0.85);
-    delayInput.connect(leftDelay);
-    leftDelay.connect(delayBand);
-    delayBand.connect(rightDelay);
-    rightDelay.connect(delayFb);
-    delayFb.connect(leftDelay);
-    leftDelay.connect(leftPan);
-    rightDelay.connect(rightPan);
-    leftPan.connect(delayReturn);
-    rightPan.connect(delayReturn);
-    delayReturn.connect(masterInput);
-
-    const wetBus = makeGain(audioCtx, 1.0);
-    const reverbSend = makeGain(audioCtx, 0.14);
-    wetBus.connect(masterInput);
-    wetBus.connect(reverbSend);
-    reverbSend.connect(reverbInput);
-
-    const overdriveCurve = makeCurve(OVERDRIVE_DRIVE, OVERDRIVE_BIAS, false);
-    const rhythmAmpBus = createAmpBus(audioCtx, overdriveCurve, 3.1, 0.26, -0.35, wetBus);
-    const leadAmpBus = createAmpBus(audioCtx, overdriveCurve, 2.8, 0.14, 0.35, wetBus);
-
-    return {
-      audioCtx: audioCtx, dryBus: masterInput, wetBus: wetBus, reverbSend: reverbSend,
-      delayBus: delayInput, rhythmAmpBus: rhythmAmpBus, leadAmpBus: leadAmpBus,
-      masterGain: masterGain, noise: createNoiseBuffer(audioCtx, 1.0), karplusCache: new Map(),
-    };
-  }
-
-  function routePan(audioCtx, sourceNode, targetBus, panValue) {
-    if (Math.abs(panValue) > 0.01) {
-      const panner = makePanner(audioCtx, panValue);
-      sourceNode.connect(panner);
-      panner.connect(targetBus);
-      return panner;
-    }
-    sourceNode.connect(targetBus);
-    return null;
-  }
-
-  function getKarplusBuffer(engine, frequencyHz, durationSeconds, brightness) {
-    const sampleRate = engine.audioCtx.sampleRate;
-    const cacheKey = Math.round(frequencyHz * 10) + ':' + Math.round(durationSeconds * 20) + ':' + Math.round(brightness * 20);
-    const cached = engine.karplusCache.get(cacheKey);
-    if (cached) { return cached; }
-    const delayLength = Math.max(2, Math.round(sampleRate / frequencyHz));
-    const totalSamples = Math.max(delayLength + 1, Math.ceil(sampleRate * durationSeconds));
-    const buffer = engine.audioCtx.createBuffer(1, totalSamples, sampleRate);
-    const outputData = buffer.getChannelData(0);
-    const delayLine = new Float32Array(delayLength);
-    let excitationPrev = 0;
-    for (let lineIndex = 0; lineIndex < delayLength; lineIndex++) {
-      excitationPrev = excitationPrev * (1 - brightness * 0.65) + (Math.random() * 2 - 1) * (brightness * 0.65 + 0.35);
-      delayLine[lineIndex] = excitationPrev;
-    }
-    const decayFactor = 0.992 + brightness * 0.0055;
-    const blendWeight = 0.5 + (1 - brightness) * 0.35;
-    let readIndex = 0;
-    for (let sampleIndex = 0; sampleIndex < totalSamples; sampleIndex++) {
-      const nextIndex = (readIndex + 1) % delayLength;
-      const currentVal = delayLine[readIndex];
-      outputData[sampleIndex] = currentVal;
-      delayLine[readIndex] = decayFactor * (currentVal * blendWeight + delayLine[nextIndex] * (1 - blendWeight));
-      readIndex = nextIndex;
-    }
-    engine.karplusCache.set(cacheKey, buffer);
-    return buffer;
-  }
-
-  function playOverdrivenGuitar(engine, midiNote, startTime, durationSeconds, gainScale, brightness, isLead) {
-    const audioCtx = engine.audioCtx;
-    const bufferDuration = Math.max(0.18, durationSeconds + 0.14);
-    const source = audioCtx.createBufferSource();
-    source.buffer = getKarplusBuffer(engine, midiToHz(midiNote), bufferDuration, brightness);
-    const env = audioCtx.createGain();
-    env.gain.setValueAtTime(GAIN_FLOOR, startTime);
-    env.gain.linearRampToValueAtTime(gainScale, startTime + 0.005);
-    env.gain.setValueAtTime(gainScale * 0.9, startTime + durationSeconds * 0.72);
-    env.gain.exponentialRampToValueAtTime(GAIN_FLOOR, startTime + bufferDuration);
-    source.connect(env);
-    env.connect(isLead ? engine.leadAmpBus : engine.rhythmAmpBus);
-    source.onended = function () { source.disconnect(); env.disconnect(); };
-    source.start(startTime);
-    source.stop(startTime + bufferDuration + 0.01);
-  }
-
-  function playPluck(engine, midiNote, startTime, durationSeconds, gainLevel, brightness, panValue, delayAmt, targetBus) {
-    const audioCtx = engine.audioCtx;
-    const bufferDuration = Math.max(0.16, durationSeconds + 0.12);
-    const source = audioCtx.createBufferSource();
-    source.buffer = getKarplusBuffer(engine, midiToHz(midiNote), bufferDuration, brightness);
-    const env = audioCtx.createGain();
-    env.gain.setValueAtTime(GAIN_FLOOR, startTime);
-    env.gain.linearRampToValueAtTime(gainLevel, startTime + 0.004);
-    env.gain.setValueAtTime(gainLevel * 0.85, startTime + durationSeconds * 0.7);
-    env.gain.exponentialRampToValueAtTime(GAIN_FLOOR, startTime + bufferDuration);
-    source.connect(env);
-    const panner = routePan(audioCtx, env, targetBus || engine.wetBus, panValue || 0);
-    const sendGain = delayAmt > 0 ? makeGain(audioCtx, delayAmt) : null;
-    if (sendGain) { env.connect(sendGain); sendGain.connect(engine.delayBus); }
-    source.onended = function () {
-      source.disconnect(); env.disconnect();
-      if (panner) { panner.disconnect(); }
-      if (sendGain) { sendGain.disconnect(); }
-    };
-    source.start(startTime);
-    source.stop(startTime + bufferDuration + 0.01);
-  }
-
-  function playPedalSteel(engine, startMidi, endMidi, glideSeconds, startTime, durationSeconds, gainLevel, panValue) {
-    const audioCtx = engine.audioCtx;
-    const safeDur = Math.max(0.18, durationSeconds);
-    const triOsc = audioCtx.createOscillator();
-    const sawOsc = audioCtx.createOscillator();
-    const lfoOsc = audioCtx.createOscillator();
-    const lfoGain = makeGain(audioCtx, 3.2);
-    const sawGain = makeGain(audioCtx, 0.26);
-    const filter = makeFilter(audioCtx, 'lowpass', 2400, 1.4);
-    const env = audioCtx.createGain();
-    const startHz = midiToHz(startMidi);
-    const endHz = midiToHz(endMidi);
-    triOsc.type = 'triangle';
-    sawOsc.type = 'sawtooth';
-    lfoOsc.type = 'sine';
-    lfoOsc.frequency.setValueAtTime(5.2, startTime);
-    triOsc.frequency.setValueAtTime(startHz, startTime);
-    sawOsc.frequency.setValueAtTime(startHz, startTime);
-    triOsc.frequency.exponentialRampToValueAtTime(endHz, startTime + Math.min(glideSeconds, safeDur * 0.75));
-    sawOsc.frequency.exponentialRampToValueAtTime(endHz, startTime + Math.min(glideSeconds, safeDur * 0.75));
-    env.gain.setValueAtTime(GAIN_FLOOR, startTime);
-    env.gain.linearRampToValueAtTime(gainLevel, startTime + Math.min(0.11, safeDur * 0.32));
-    env.gain.setValueAtTime(gainLevel * 0.9, startTime + safeDur * 0.75);
-    env.gain.exponentialRampToValueAtTime(GAIN_FLOOR, startTime + safeDur + 0.08);
-    lfoOsc.connect(lfoGain);
-    lfoGain.connect(triOsc.frequency);
-    lfoGain.connect(sawOsc.frequency);
-    triOsc.connect(filter);
-    sawOsc.connect(sawGain);
-    sawGain.connect(filter);
-    filter.connect(env);
-    const panner = routePan(audioCtx, env, engine.wetBus, panValue || 0);
-    const sendGain = makeGain(audioCtx, 0.22);
-    env.connect(sendGain);
-    sendGain.connect(engine.delayBus);
-    triOsc.onended = function () {
-      triOsc.disconnect(); sawOsc.disconnect(); lfoOsc.disconnect(); lfoGain.disconnect();
-      sawGain.disconnect(); filter.disconnect(); env.disconnect(); sendGain.disconnect();
-      if (panner) { panner.disconnect(); }
-    };
-    triOsc.start(startTime); sawOsc.start(startTime); lfoOsc.start(startTime);
-    triOsc.stop(startTime + safeDur + 0.1); sawOsc.stop(startTime + safeDur + 0.1); lfoOsc.stop(startTime + safeDur + 0.1);
-  }
-
-  function playBrush(engine, startTime, gainLevel, decaySeconds, panValue) {
-    const audioCtx = engine.audioCtx;
-    const src = audioCtx.createBufferSource();
-    src.buffer = engine.noise;
-    const bandpass = makeFilter(audioCtx, 'bandpass', 3600, 1.1);
-    const outGain = audioCtx.createGain();
-    outGain.gain.setValueAtTime(gainLevel, startTime);
-    outGain.gain.exponentialRampToValueAtTime(GAIN_FLOOR, startTime + decaySeconds);
-    src.connect(bandpass);
-    bandpass.connect(outGain);
-    const panner = routePan(audioCtx, outGain, engine.wetBus, panValue || 0);
-    src.onended = function () { src.disconnect(); bandpass.disconnect(); outGain.disconnect(); if (panner) { panner.disconnect(); } };
-    src.start(startTime, Math.random() * 0.3);
-    src.stop(startTime + decaySeconds + 0.015);
-  }
-
-  function playAnalogBass(engine, midiNote, startTime, durationSeconds, gainLevel, cutoffPeakHz, cutoffEndHz) {
-    const audioCtx = engine.audioCtx;
-    const freqHz = midiToHz(midiNote);
-    const subOsc = audioCtx.createOscillator();
-    const sawOsc = audioCtx.createOscillator();
-    subOsc.type = 'sine';
-    sawOsc.type = 'sawtooth';
-    subOsc.frequency.setValueAtTime(freqHz, startTime);
-    sawOsc.frequency.setValueAtTime(freqHz, startTime);
-    const subGain = makeGain(audioCtx, 0.65);
-    const sawGain = makeGain(audioCtx, 0.55);
-    const filter = makeFilter(audioCtx, 'lowpass', cutoffPeakHz, 1.0);
-    filter.frequency.setValueAtTime(cutoffPeakHz, startTime);
-    filter.frequency.exponentialRampToValueAtTime(Math.max(70, cutoffEndHz), startTime + durationSeconds * 0.85);
-    const env = audioCtx.createGain();
-    const releaseEnd = startTime + durationSeconds;
-    env.gain.setValueAtTime(GAIN_FLOOR, startTime);
-    env.gain.linearRampToValueAtTime(gainLevel, startTime + 0.008);
-    env.gain.setValueAtTime(gainLevel * 0.86, startTime + durationSeconds * 0.7);
-    env.gain.exponentialRampToValueAtTime(GAIN_FLOOR, releaseEnd);
-    subOsc.connect(subGain);
-    sawOsc.connect(sawGain);
-    subGain.connect(filter);
-    sawGain.connect(filter);
-    filter.connect(env);
-    env.connect(engine.dryBus);
-    sawOsc.onended = function () {
-      subOsc.disconnect(); sawOsc.disconnect(); subGain.disconnect();
-      sawGain.disconnect(); filter.disconnect(); env.disconnect();
-    };
-    subOsc.start(startTime);
-    sawOsc.start(startTime);
-    subOsc.stop(releaseEnd + 0.02);
-    sawOsc.stop(releaseEnd + 0.02);
-  }
-
-  function playVoice(engine, waveType, midiNote, startTime, durationSeconds, gainLevel, cutoffHz, delayAmt, glideToMidi, panValue) {
-    const audioCtx = engine.audioCtx;
-    const safeDur = Math.max(0.04, durationSeconds);
-    const osc = audioCtx.createOscillator();
-    osc.type = waveType;
-    osc.frequency.setValueAtTime(midiToHz(midiNote), startTime);
-    if (typeof glideToMidi === 'number') {
-      osc.frequency.exponentialRampToValueAtTime(midiToHz(glideToMidi), startTime + Math.min(0.09, safeDur * 0.5));
-    }
-    const filter = makeFilter(audioCtx, 'lowpass', cutoffHz);
-    filter.frequency.setValueAtTime(cutoffHz, startTime);
-    filter.frequency.exponentialRampToValueAtTime(Math.max(180, cutoffHz * 0.45), startTime + safeDur);
-    const env = audioCtx.createGain();
-    env.gain.setValueAtTime(GAIN_FLOOR, startTime);
-    env.gain.linearRampToValueAtTime(gainLevel, startTime + Math.min(0.012, safeDur * 0.3));
-    env.gain.setValueAtTime(gainLevel * 0.85, startTime + safeDur * 0.72);
-    env.gain.exponentialRampToValueAtTime(GAIN_FLOOR, startTime + safeDur + 0.04);
-    osc.connect(filter);
-    filter.connect(env);
-    const panner = routePan(audioCtx, env, engine.wetBus, panValue || 0);
-    const sendGain = delayAmt > 0 ? makeGain(audioCtx, delayAmt) : null;
-    if (sendGain) { env.connect(sendGain); sendGain.connect(engine.delayBus); }
-    osc.onended = function () {
-      osc.disconnect(); filter.disconnect(); env.disconnect();
-      if (panner) { panner.disconnect(); }
-      if (sendGain) { sendGain.disconnect(); }
-    };
-    osc.start(startTime);
-    osc.stop(startTime + safeDur + 0.06);
-  }
-
-  function playKick(engine, startTime, gainLevel) {
-    const audioCtx = engine.audioCtx;
-    const bodyOsc = audioCtx.createOscillator();
-    const bodyGain = audioCtx.createGain();
-    bodyOsc.type = 'sine';
-    bodyOsc.frequency.setValueAtTime(138, startTime);
-    bodyOsc.frequency.exponentialRampToValueAtTime(46, startTime + 0.065);
-    bodyGain.gain.setValueAtTime(gainLevel, startTime);
-    bodyGain.gain.exponentialRampToValueAtTime(GAIN_FLOOR, startTime + 0.2);
-    bodyOsc.connect(bodyGain);
-    bodyGain.connect(engine.dryBus);
-    bodyOsc.onended = function () { bodyOsc.disconnect(); bodyGain.disconnect(); };
-    bodyOsc.start(startTime);
-    bodyOsc.stop(startTime + 0.22);
-
-    const clickSrc = audioCtx.createBufferSource();
-    clickSrc.buffer = engine.noise;
-    const clickFilter = makeFilter(audioCtx, 'bandpass', 2800, 1.4);
-    const clickGain = audioCtx.createGain();
-    clickGain.gain.setValueAtTime(gainLevel * 0.35, startTime);
-    clickGain.gain.exponentialRampToValueAtTime(GAIN_FLOOR, startTime + 0.022);
-    clickSrc.connect(clickFilter);
-    clickFilter.connect(clickGain);
-    clickGain.connect(engine.dryBus);
-    clickSrc.onended = function () { clickSrc.disconnect(); clickFilter.disconnect(); clickGain.disconnect(); };
-    clickSrc.start(startTime, 0.02);
-    clickSrc.stop(startTime + 0.03);
-  }
-
-  function playSnare(engine, startTime, gainLevel, toneHz, wireCutoffHz, decaySeconds) {
-    const audioCtx = engine.audioCtx;
-    const toneLow = audioCtx.createOscillator();
-    const toneHigh = audioCtx.createOscillator();
-    const toneGain = audioCtx.createGain();
-    toneLow.type = 'triangle';
-    toneHigh.type = 'sine';
-    toneLow.frequency.setValueAtTime(toneHz, startTime);
-    toneLow.frequency.exponentialRampToValueAtTime(toneHz * 0.58, startTime + 0.07);
-    toneHigh.frequency.setValueAtTime(toneHz * 1.24, startTime);
-    toneHigh.frequency.exponentialRampToValueAtTime(toneHz * 0.74, startTime + 0.06);
-    toneGain.gain.setValueAtTime(gainLevel * 0.55, startTime);
-    toneGain.gain.exponentialRampToValueAtTime(GAIN_FLOOR, startTime + 0.11);
-    toneLow.connect(toneGain);
-    toneHigh.connect(toneGain);
-    toneGain.connect(engine.wetBus);
-    toneLow.onended = function () { toneLow.disconnect(); toneHigh.disconnect(); toneGain.disconnect(); };
-    toneLow.start(startTime);
-    toneHigh.start(startTime);
-    toneLow.stop(startTime + 0.12);
-    toneHigh.stop(startTime + 0.12);
-
-    const wireSrc = audioCtx.createBufferSource();
-    wireSrc.buffer = engine.noise;
-    const wireFilter = makeFilter(audioCtx, 'highpass', wireCutoffHz);
-    const wireGain = audioCtx.createGain();
-    wireGain.gain.setValueAtTime(gainLevel * 0.85, startTime);
-    wireGain.gain.exponentialRampToValueAtTime(GAIN_FLOOR, startTime + decaySeconds);
-    wireSrc.connect(wireFilter);
-    wireFilter.connect(wireGain);
-    wireGain.connect(engine.wetBus);
-    wireSrc.onended = function () { wireSrc.disconnect(); wireFilter.disconnect(); wireGain.disconnect(); };
-    wireSrc.start(startTime, Math.random() * 0.2);
-    wireSrc.stop(startTime + decaySeconds + 0.02);
-  }
-
-  function playTom(engine, startTime, gainLevel, startHz, endHz, decaySeconds, panValue) {
-    const audioCtx = engine.audioCtx;
-    const tomOsc = audioCtx.createOscillator();
-    const tomGain = audioCtx.createGain();
-    tomOsc.type = 'triangle';
-    tomOsc.frequency.setValueAtTime(startHz, startTime);
-    tomOsc.frequency.exponentialRampToValueAtTime(endHz, startTime + Math.min(0.11, decaySeconds * 0.6));
-    tomGain.gain.setValueAtTime(gainLevel, startTime);
-    tomGain.gain.exponentialRampToValueAtTime(GAIN_FLOOR, startTime + decaySeconds);
-    tomOsc.connect(tomGain);
-    const panner = routePan(audioCtx, tomGain, engine.wetBus, panValue);
-    tomOsc.onended = function () { tomOsc.disconnect(); tomGain.disconnect(); if (panner) { panner.disconnect(); } };
-    tomOsc.start(startTime);
-    tomOsc.stop(startTime + decaySeconds + 0.02);
-  }
-
-  function playHat(engine, startTime, gainLevel, decaySeconds, panValue) {
-    const audioCtx = engine.audioCtx;
-    const bandpass = makeFilter(audioCtx, 'bandpass', 8500, 1.1);
-    const highpass = makeFilter(audioCtx, 'highpass', 6800);
-    const outGain = audioCtx.createGain();
-    outGain.gain.setValueAtTime(gainLevel, startTime);
-    outGain.gain.exponentialRampToValueAtTime(GAIN_FLOOR, startTime + decaySeconds);
-    const oscList = HAT_RATIOS.map(function (ratioHz) {
-      const sqOsc = audioCtx.createOscillator();
-      sqOsc.type = 'square';
-      sqOsc.frequency.setValueAtTime(ratioHz, startTime);
-      sqOsc.connect(bandpass);
-      return sqOsc;
-    });
-    bandpass.connect(highpass);
-    highpass.connect(outGain);
-    const panner = routePan(audioCtx, outGain, engine.dryBus, panValue);
-    oscList[0].onended = function () {
-      for (let ratioIndex = 0; ratioIndex < oscList.length; ratioIndex++) { oscList[ratioIndex].disconnect(); }
-      bandpass.disconnect(); highpass.disconnect(); outGain.disconnect();
-      if (panner) { panner.disconnect(); }
-    };
-    for (let ratioIndex = 0; ratioIndex < oscList.length; ratioIndex++) {
-      oscList[ratioIndex].start(startTime);
-      oscList[ratioIndex].stop(startTime + decaySeconds + 0.015);
-    }
-  }
-
-  function playCrash(engine, startTime, gainLevel, panValue) {
-    const audioCtx = engine.audioCtx;
-    const src = audioCtx.createBufferSource();
-    src.buffer = engine.noise;
-    src.loop = true;
-    const highpass = makeFilter(audioCtx, 'highpass', 4500);
-    const gainNode = audioCtx.createGain();
-    gainNode.gain.setValueAtTime(gainLevel, startTime);
-    gainNode.gain.exponentialRampToValueAtTime(GAIN_FLOOR, startTime + 1.4);
-    src.connect(highpass);
-    highpass.connect(gainNode);
-    const panner = routePan(audioCtx, gainNode, engine.wetBus, panValue);
-    src.onended = function () { src.disconnect(); highpass.disconnect(); gainNode.disconnect(); if (panner) { panner.disconnect(); } };
-    src.start(startTime, Math.random() * 0.5);
-    src.stop(startTime + 1.42);
-  }
-
-  function playRide(engine, startTime, gainLevel, decaySeconds, panValue) {
-    const audioCtx = engine.audioCtx;
-    const bus = makeGain(audioCtx, 0.14);
-    const bandpass = makeFilter(audioCtx, 'bandpass', 5800, 1.4);
-    const highpass = makeFilter(audioCtx, 'highpass', 3200);
-    const env = audioCtx.createGain();
-    const oscList = [];
-    env.gain.setValueAtTime(GAIN_FLOOR, startTime);
-    env.gain.linearRampToValueAtTime(gainLevel, startTime + 0.003);
-    env.gain.exponentialRampToValueAtTime(GAIN_FLOOR, startTime + decaySeconds);
-    for (let ratioIndex = 0; ratioIndex < HAT_RATIOS.length; ratioIndex++) {
-      const osc = audioCtx.createOscillator();
-      osc.type = 'square';
-      osc.frequency.value = HAT_RATIOS[ratioIndex] * 6.8;
-      osc.connect(bus);
-      oscList.push(osc);
-    }
-    bus.connect(bandpass);
-    bandpass.connect(highpass);
-    highpass.connect(env);
-    const panner = routePan(audioCtx, env, engine.wetBus, panValue || 0);
-    oscList[0].onended = function () {
-      for (let oscIndex = 0; oscIndex < oscList.length; oscIndex++) { oscList[oscIndex].disconnect(); }
-      bus.disconnect(); bandpass.disconnect(); highpass.disconnect(); env.disconnect();
-      if (panner) { panner.disconnect(); }
-    };
-    for (let oscIndex = 0; oscIndex < oscList.length; oscIndex++) {
-      oscList[oscIndex].start(startTime);
-      oscList[oscIndex].stop(startTime + decaySeconds + 0.02);
-    }
-  }
-
-  function playBluesHarp(engine, fromMidi, toMidi, bendSeconds, startTime, durationSeconds, gainLevel) {
-    const audioCtx = engine.audioCtx;
-    const safeDur = Math.max(0.12, durationSeconds);
-    const releaseEnd = startTime + safeDur + 0.05;
-    const fromHz = midiToHz(fromMidi);
-    const toHz = midiToHz(toMidi);
-    const sawOsc = audioCtx.createOscillator();
-    const sqrOsc = audioCtx.createOscillator();
-    sawOsc.type = 'sawtooth';
-    sqrOsc.type = 'square';
-    sawOsc.frequency.setValueAtTime(fromHz, startTime);
-    sqrOsc.frequency.setValueAtTime(fromHz, startTime);
-    if (Math.abs(toHz - fromHz) > 0.25) {
-      const bendEnd = startTime + Math.min(Math.max(0.02, bendSeconds), safeDur * 0.7);
-      sawOsc.frequency.exponentialRampToValueAtTime(toHz, bendEnd);
-      sqrOsc.frequency.exponentialRampToValueAtTime(toHz, bendEnd);
-    }
-    const lfo = audioCtx.createOscillator();
-    const lfoGain = makeGain(audioCtx, toHz * 0.011);
-    lfo.type = 'sine';
-    lfo.frequency.setValueAtTime(5.8, startTime);
-    lfo.connect(lfoGain);
-    lfoGain.connect(sawOsc.frequency);
-    lfoGain.connect(sqrOsc.frequency);
-    const sqrMix = makeGain(audioCtx, 0.55);
-    const hp = makeFilter(audioCtx, 'highpass', 340);
-    const formant = makeFilter(audioCtx, 'peaking', 1220, 1.6, 6.5);
-    const env = audioCtx.createGain();
-    env.gain.setValueAtTime(GAIN_FLOOR, startTime);
-    env.gain.linearRampToValueAtTime(gainLevel, startTime + Math.min(0.032, safeDur * 0.25));
-    env.gain.setValueAtTime(gainLevel * 0.85, startTime + safeDur * 0.76);
-    env.gain.exponentialRampToValueAtTime(GAIN_FLOOR, releaseEnd);
-    sawOsc.connect(hp);
-    sqrOsc.connect(sqrMix);
-    sqrMix.connect(hp);
-    hp.connect(formant);
-    formant.connect(env);
-    env.connect(engine.leadAmpBus);
-    sawOsc.onended = function () {
-      sawOsc.disconnect(); sqrOsc.disconnect(); lfo.disconnect(); lfoGain.disconnect();
-      sqrMix.disconnect(); hp.disconnect(); formant.disconnect(); env.disconnect();
-    };
-    sawOsc.start(startTime); sqrOsc.start(startTime); lfo.start(startTime);
-    sawOsc.stop(releaseEnd + 0.02); sqrOsc.stop(releaseEnd + 0.02); lfo.stop(releaseEnd + 0.02);
-  }
-
-  function playBluesLead(engine, fromMidi, toMidi, bendSeconds, startTime, durationSeconds, gainLevel) {
-    const audioCtx = engine.audioCtx;
-    const safeDur = Math.max(0.12, durationSeconds);
-    const releaseEnd = startTime + safeDur + 0.08;
-    const fromHz = midiToHz(fromMidi);
-    const toHz = midiToHz(toMidi);
-    const mainOsc = audioCtx.createOscillator();
-    const bodyOsc = audioCtx.createOscillator();
-    mainOsc.type = 'sawtooth';
-    bodyOsc.type = 'triangle';
-    mainOsc.frequency.setValueAtTime(fromHz, startTime);
-    bodyOsc.frequency.setValueAtTime(fromHz * 1.002, startTime);
-    if (Math.abs(toHz - fromHz) > 0.25) {
-      const bendEnd = startTime + Math.min(Math.max(0.02, bendSeconds), safeDur * 0.72);
-      mainOsc.frequency.exponentialRampToValueAtTime(toHz, bendEnd);
-      bodyOsc.frequency.exponentialRampToValueAtTime(toHz * 1.002, bendEnd);
-    }
-    const vib = audioCtx.createOscillator();
-    const vibGain = makeGain(audioCtx, toHz * 0.009);
-    vib.type = 'sine';
-    vib.frequency.setValueAtTime(5.6, startTime);
-    vib.connect(vibGain);
-    vibGain.connect(mainOsc.frequency);
-    vibGain.connect(bodyOsc.frequency);
-    const bodyMix = makeGain(audioCtx, 0.7);
-    const env = audioCtx.createGain();
-    env.gain.setValueAtTime(GAIN_FLOOR, startTime);
-    env.gain.linearRampToValueAtTime(gainLevel, startTime + 0.008);
-    env.gain.setValueAtTime(gainLevel * 0.76, startTime + safeDur * 0.65);
-    env.gain.exponentialRampToValueAtTime(GAIN_FLOOR, releaseEnd);
-    mainOsc.connect(env);
-    bodyOsc.connect(bodyMix);
-    bodyMix.connect(env);
-    env.connect(engine.leadAmpBus);
-    mainOsc.onended = function () {
-      mainOsc.disconnect(); bodyOsc.disconnect(); vib.disconnect(); vibGain.disconnect();
-      bodyMix.disconnect(); env.disconnect();
-    };
-    mainOsc.start(startTime); bodyOsc.start(startTime); vib.start(startTime);
-    mainOsc.stop(releaseEnd + 0.02); bodyOsc.stop(releaseEnd + 0.02); vib.stop(releaseEnd + 0.02);
-  }
-
-  function playBluesPiano(engine, midiNote, startTime, durationSeconds, gainLevel, panValue) {
-    playPluck(engine, midiNote, startTime, durationSeconds, gainLevel, 0.68, panValue, 0.06, engine.wetBus);
-  }
-
-  const SEC_32 = [['hookIntro', 4], ['verseA', 4], ['verseB', 4], ['chorusA', 8], ['bridge', 4], ['chorusFinal', 8]];
-  const SEC_24 = [['hookIntro', 4], ['verseA', 4], ['verseB', 4], ['chorusA', 4], ['bridge', 4], ['chorusFinal', 4]];
-  const SEC_28 = [['hookIntro', 4], ['verseA', 4], ['verseB', 4], ['chorusA', 4], ['bridge', 4], ['chorusFinal', 8]];
-  const SEC_36 = [['hookIntro', 4], ['verseA', 8], ['verseB', 4], ['chorusA', 8], ['bridge', 4], ['chorusFinal', 8]];
-  const SEC_40 = [['hookIntro', 4], ['verseA', 8], ['verseB', 4], ['chorusA', 8], ['bridge', 8], ['chorusFinal', 8]];
-  const SEC_44 = [['hookIntro', 4], ['verseA', 8], ['verseB', 8], ['chorusA', 8], ['bridge', 8], ['chorusFinal', 8]];
-
-  const RAW_SONGS = [
-    {
-      id: 'outrun-midnight', title: 'Outrun Midnight', style: '80s Synthwave', bpm: 118, keyLabel: 'A minor',
-      sections: SEC_32, swing: 0, reverbSend: 0.24, delay: 0.25, leadWave: 'sawtooth', bassWave: 'sawtooth', padWave: 'sawtooth',
-      leadCut: 3800, bassCut: 950, padCut: 1800, bassMode: 'pulse16', analogBass: true, chordMode: 'pad', finalShift: 12,
-      chords: [[57, 64, 67, 71, 72], [53, 60, 64, 69, 72], [48, 60, 64, 67, 71], [55, 62, 64, 67, 71]],
-      bChords: [[50, 57, 60, 64, 69], [53, 60, 64, 69, 72], [52, 59, 64, 68, 71], [52, 59, 64, 68, 74]],
-      roots: [33, 29, 36, 31], bRoots: [38, 29, 28, 28],
-      lead: { 0: [76, 4], 4: [79, 4], 8: [84, 4], 12: [83, 4], 16: [81, 4], 20: [79, 4], 24: [76, 6], 30: [74, 2], 32: [76, 4], 36: [79, 4], 40: [83, 4], 44: [84, 4], 48: [86, 6], 54: [83, 2], 56: [79, 8] },
-      vLead: { 16: [76, 3], 20: [79, 3], 24: [74, 6], 48: [79, 3], 52: [81, 3], 56: [79, 6] },
-      bLead: { 0: [81, 6], 8: [79, 6], 16: [81, 6], 24: [84, 6], 32: [80, 6], 40: [83, 6], 48: [86, 6], 56: [88, 6] },
-      kick: [0, 4, 8, 12], snare: [4, 12], hat: [1, 3, 5, 7, 9, 11, 13, 15],
-    },
-    {
-      id: 'zion-crossroads', title: 'Zion Crossroads', style: 'Roots-Rock Reggae', bpm: 92, keyLabel: 'B minor',
-      sections: SEC_24, swing: 0.10, reverbSend: 0.25, delay: 0.24, leadWave: 'triangle', bassWave: 'sine', padWave: 'triangle',
-      leadCut: 2700, bassCut: 420, padCut: 2100, bassMode: 'map4', analogBass: true, chordMode: 'reggaeBubble', crashOnChorus: true, finalShift: -12,
-      chords: [[59, 62, 66, 69], [56, 59, 62, 64], [55, 59, 62, 66], [54, 57, 61, 64]],
-      bChords: [[55, 59, 62, 64], [54, 57, 61, 64], [55, 59, 62, 66], [54, 58, 61, 64]],
-      bassMap: { 0: [35, 3], 4: [38, 2], 6: [42, 2], 8: [47, 3], 12: [45, 2], 14: [42, 2], 16: [40, 3], 20: [44, 2], 22: [47, 2], 24: [44, 3], 28: [40, 2], 30: [38, 2], 32: [31, 3], 36: [35, 2], 38: [38, 2], 40: [43, 3], 44: [42, 2], 46: [38, 2], 48: [30, 3], 52: [33, 2], 54: [37, 2], 56: [42, 3], 60: [37, 2], 62: [33, 2] },
-      bBassMap: { 0: [40, 4], 6: [43, 2], 8: [47, 4], 14: [43, 2], 16: [42, 4], 22: [45, 2], 24: [49, 4], 30: [45, 2], 32: [43, 4], 38: [47, 2], 40: [50, 4], 46: [47, 2], 48: [42, 4], 54: [46, 2], 56: [49, 4], 62: [42, 2] },
-      lead: { 2: [74, 2], 4: [78, 3], 8: [76, 2], 10: [74, 3], 14: [71, 2], 18: [76, 3], 22: [74, 2], 24: [71, 4], 30: [74, 2], 34: [74, 2], 36: [78, 3], 40: [81, 3], 44: [78, 3], 48: [76, 3], 52: [74, 2], 54: [73, 3], 58: [71, 5] },
-      vLead: { 4: [71, 2], 6: [74, 2], 8: [76, 3], 12: [74, 3], 20: [76, 2], 22: [74, 2], 24: [71, 4], 36: [74, 2], 38: [78, 3], 42: [76, 2], 44: [74, 3], 52: [73, 2], 54: [71, 4], 60: [69, 3] },
-      bLead: { 0: [76, 5], 6: [74, 2], 8: [71, 6], 16: [78, 5], 22: [76, 2], 24: [73, 6], 32: [79, 5], 38: [78, 2], 40: [74, 6], 48: [78, 4], 52: [76, 4], 56: [73, 6] },
-      kick: [8], snare: [8], rim: [8], hat: [0, 2, 4, 6, 8, 10, 12, 14], openHat: [14],
-    },
-    {
-      id: 'velvet-groove', title: 'Velvet Groove', style: '70s Funk', bpm: 108, keyLabel: 'E Dorian',
-      sections: SEC_32, swing: 0.06, reverbSend: 0.16, delay: 0.12, leadWave: 'sawtooth', bassWave: 'sawtooth', padWave: 'square',
-      leadCut: 3000, bassCut: 1400, padCut: 2600, bassMode: 'map2', analogBass: true, chordMode: 'steps', chordSteps: [2, 6, 11, 14], vChordSteps: [2, 11], twoBar: true,
-      chords: [[52, 59, 62, 66, 67], [57, 61, 64, 67, 71]], bChords: [[48, 55, 59, 62, 64], [47, 54, 57, 63, 66]],
-      bassMap: { 0: [28, 2], 3: [28, 1], 6: [35, 1], 7: [40, 2], 10: [38, 2], 13: [35, 1], 14: [33, 2], 16: [33, 2], 19: [33, 1], 22: [40, 1], 23: [45, 2], 26: [43, 2], 29: [40, 1], 30: [38, 2] },
-      bBassMap: { 0: [36, 2], 4: [36, 2], 8: [40, 2], 12: [39, 2], 16: [35, 2], 20: [35, 2], 24: [39, 2], 28: [42, 2] },
-      lead: { 0: [[64, 67, 71], 3], 11: [[67, 71, 74], 2], 16: [[69, 73, 76], 3], 26: [[67, 71, 74], 2] },
-      vLead: { 11: [[67, 71, 74], 2], 26: [[64, 67, 71], 2] }, bLead: { 0: [[64, 67, 71], 4], 16: [[66, 71, 75], 4] },
-      kick: [0, 6, 10], snare: [4, 12], ghostSnare: [7, 15], hat: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 15], openHat: [14],
-    },
-    {
-      id: 'pixel-hero', title: 'Pixel Hero', style: '16-Bit Chiptune', bpm: 144, keyLabel: 'C major',
-      sections: SEC_40, swing: 0, reverbSend: 0.10, delay: 0.14, leadWave: 'square', bassWave: 'triangle', padWave: 'square',
-      leadCut: 5600, bassCut: 1600, padCut: 4400, bassMode: 'oct16', chordMode: 'arp', finalShift: -12,
-      chords: [[60, 64, 67], [59, 62, 67], [57, 60, 64, 67], [53, 57, 60]],
-      bChords: [[57, 60, 64], [53, 57, 60], [55, 59, 62], [55, 59, 62]],
-      roots: [36, 35, 33, 29], bRoots: [33, 29, 31, 31],
-      lead: { 0: [72, 2], 2: [76, 2], 4: [79, 3], 7: [76, 1], 8: [84, 4], 12: [83, 4], 16: [79, 2], 18: [74, 2], 20: [79, 4], 24: [83, 4], 28: [79, 4], 32: [76, 2], 34: [79, 2], 36: [81, 4], 40: [84, 4], 44: [83, 4], 48: [81, 4], 52: [79, 4], 56: [77, 4], 60: [79, 4] },
-      vLead: { 0: [76, 4], 8: [79, 4], 16: [74, 4], 24: [79, 4], 32: [72, 4], 40: [76, 4], 48: [77, 4], 56: [79, 4] },
-      bLead: { 0: [81, 4], 4: [84, 4], 8: [88, 4], 12: [84, 4], 16: [81, 4], 20: [77, 4], 24: [81, 4], 28: [84, 4], 32: [83, 4], 36: [79, 4], 40: [86, 4], 44: [83, 4], 48: [86, 4], 52: [88, 4], 56: [91, 8] },
-      kick: [0, 6, 8], snare: [4, 12], hat: [1, 3, 5, 7, 9, 11, 13, 15],
-    },
-    {
-      id: 'mirrorball-pulse', title: 'Mirrorball Pulse', style: 'Dance-Pop / Disco-Pop', bpm: 120, keyLabel: 'B minor',
-      sections: SEC_32, swing: 0, reverbSend: 0.22, delay: 0.18, leadWave: 'sawtooth', bassWave: 'sawtooth', padWave: 'triangle',
-      leadCut: 4000, bassCut: 1150, padCut: 2600, bassMode: 'oct8', analogBass: true, chordMode: 'steps', chordSteps: [0, 3, 6, 10, 12], vChordSteps: [0, 10], finalShift: 12,
-      chords: [[59, 62, 66, 69], [55, 59, 62, 66], [52, 59, 62, 66], [54, 57, 61, 64]],
-      bChords: [[50, 57, 62, 66], [57, 61, 64, 69], [52, 59, 64, 67], [54, 58, 61, 66]],
-      roots: [35, 31, 28, 30], bRoots: [38, 33, 28, 30],
-      lead: { 0: [78, 3], 3: [81, 3], 6: [83, 4], 10: [81, 2], 12: [78, 4], 16: [79, 3], 19: [78, 3], 22: [74, 4], 26: [78, 4], 32: [76, 3], 35: [79, 3], 38: [83, 4], 42: [81, 2], 44: [79, 4], 48: [78, 4], 52: [76, 4], 56: [74, 4], 60: [76, 4] },
-      vLead: { 0: [74, 3], 6: [78, 4], 16: [76, 3], 22: [79, 4], 32: [74, 3], 38: [78, 4], 48: [73, 4], 56: [76, 4] },
-      bLead: { 0: [81, 6], 8: [83, 6], 16: [85, 6], 24: [83, 6], 32: [83, 6], 40: [86, 6], 48: [85, 6], 56: [88, 6] },
-      kick: [0, 4, 8, 12], snare: [4, 12], openHat: [2, 6, 10, 14], hat: [1, 3, 5, 7, 9, 11, 13, 15],
-    },
-    {
-      id: 'highway-anthems', title: 'Highway Anthems', style: 'Pop-Rock / Classic Rock', bpm: 128, keyLabel: 'E major',
-      sections: SEC_36, swing: 0, reverbSend: 0.16, delay: 0.10, leadWave: 'sawtooth', bassWave: 'sawtooth', padWave: 'sawtooth',
-      leadCut: 3400, bassCut: 780, padCut: 2600, bassMode: 'drive8', analogBass: true, guitarMode: true, crashOnChorus: true, rockFill: true, chordMode: 'steps', chordSteps: [0, 3, 6, 8, 12, 14], vChordSteps: [0, 6, 8], finalShift: 12,
-      chords: [[52, 59, 64], [45, 52, 57], [47, 54, 59], [45, 52, 57]],
-      bChords: [[49, 56, 61], [45, 52, 57], [47, 54, 59], [47, 54, 59]],
-      roots: [28, 33, 35, 33], bRoots: [37, 33, 35, 35],
-      lead: { 0: [76, 4], 4: [75, 2], 6: [73, 4], 10: [71, 4], 16: [73, 4], 20: [76, 4], 24: [75, 6], 32: [78, 4], 36: [76, 2], 38: [75, 4], 42: [73, 4], 48: [71, 6], 54: [73, 2], 56: [76, 6] },
-      vLead: { 16: [73, 4], 24: [71, 6], 48: [75, 4], 56: [76, 6] },
-      bLead: { 0: [80, 6], 8: [78, 6], 16: [76, 6], 24: [81, 6], 32: [78, 6], 40: [83, 6], 48: [85, 6], 56: [83, 6] },
-      kick: [0, 6, 8, 14], snare: [4, 12], hat: [0, 2, 4, 6, 8, 10, 12, 14],
-    },
-    {
-      id: 'westside-808', title: 'Westside 808', style: 'Rap / Hip-Hop', bpm: 94, keyLabel: 'C minor',
-      sections: SEC_24, swing: 0.07, reverbSend: 0.16, delay: 0.22, leadWave: 'triangle', bassWave: 'sine', padWave: 'triangle',
-      leadCut: 2400, bassCut: 320, padCut: 1900, bassMode: 'map2', chordMode: 'steps', chordSteps: [0, 10], vChordSteps: [0], twoBar: true, kickWithBass: true,
-      chords: [[60, 63, 67, 70], [56, 60, 63, 67]], bChords: [[53, 56, 60, 63], [55, 59, 62, 65]],
-      bassMap: { 0: [36, 6], 6: [36, 4], 10: [39, 6], 16: [32, 6], 22: [34, 4], 26: [31, 6] },
-      bBassMap: { 0: [29, 6], 6: [29, 4], 10: [32, 6], 16: [31, 6], 22: [31, 4], 26: [34, 6] },
-      lead: { 0: [79, 6, 84], 8: [82, 6, 79], 16: [75, 6, 79], 24: [77, 6, 74] },
-      vLead: { 16: [75, 6, 79] }, bLead: { 0: [77, 6, 80], 16: [79, 6, 83] },
-      kick: [], snare: [4, 12], hat: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15], hatRolls: [10, 11, 14, 15],
-    },
-    {
-      id: 'high-voltage-riff', title: 'High Voltage Riff', style: 'Hard Rock', bpm: 116, keyLabel: 'A Mixolydian',
-      sections: SEC_32, swing: 0, reverbSend: 0.14, delay: 0.04, leadWave: 'sawtooth', bassWave: 'sawtooth', padWave: 'sawtooth',
-      leadCut: 3600, bassCut: 700, padCut: 2800, bassMode: 'hardrock', analogBass: true, guitarMode: true, crashOnChorus: true, rockFill: true,
-      chordMode: 'riffMap', finalShift: 12, finalShiftReplace: true,
-      riffBassRoots: [33, 38, 33, 38, 33, 36, 38, 40], bridgeBassRoots: [38, 36, 31, 40],
-      riffMap: { 0: [[45, 52, 57], 3], 4: [[45, 52, 57], 2], 6: [[50, 57, 62], 2], 8: [[55, 59, 62], 2], 10: [[50, 57, 62], 3], 16: [[45, 52, 57], 3], 20: [[55, 59, 62], 2], 22: [[50, 57, 62], 2], 24: [[45, 52, 57], 4], 28: [[52, 59, 64], 3], 32: [[45, 52, 57], 3], 36: [[48, 55, 60], 2], 38: [[50, 57, 62], 2], 40: [[55, 59, 62], 3], 44: [[50, 57, 62], 3], 48: [[45, 52, 57], 3], 52: [[50, 57, 62], 2], 54: [[55, 59, 62], 2], 56: [[52, 59, 64], 4], 60: [[52, 59, 64], 3] },
-      vRiffMap: { 0: [[45, 52, 57], 3], 8: [[55, 59, 62], 2], 16: [[45, 52, 57], 3], 24: [[50, 57, 62], 3], 32: [[45, 52, 57], 3], 40: [[48, 55, 60], 2], 48: [[50, 57, 62], 3], 56: [[52, 59, 64], 3] },
-      bRiffMap: { 0: [[50, 57, 62], 6], 8: [[48, 55, 60], 6], 16: [[55, 59, 62], 6], 24: [[52, 59, 64], 6] },
-      lead: { 0: [69, 3], 6: [72, 2], 8: [74, 2], 10: [76, 3], 16: [81, 3], 20: [79, 2], 22: [76, 2], 24: [74, 3], 28: [72, 3], 32: [81, 3], 36: [84, 2], 38: [86, 2], 40: [88, 3], 44: [86, 3], 48: [84, 2], 50: [81, 2], 52: [79, 2], 54: [81, 2], 56: [79, 4], 60: [76, 3] },
-      vLead: {}, bLead: { 0: [74, 4], 8: [72, 4], 16: [79, 4], 24: [83, 6] }, bridgeTwoBar: true,
-      kick: [0, 8], snare: [4, 12], hat: [0, 2, 4, 6, 8, 10, 12, 14],
-    },
-    {
-      id: 'sol-de-verano', title: 'Sol de Verano', style: 'Latin Pop / Reggaeton', bpm: 96, keyLabel: 'A minor',
-      sections: SEC_28, swing: 0, reverbSend: 0.24, delay: 0.22, leadWave: 'triangle', bassWave: 'sine', padWave: 'triangle',
-      leadCut: 2600, bassCut: 360, padCut: 1900, bassMode: 'dembow', chordMode: 'steps', chordSteps: [0, 3, 6, 8, 11, 14], vChordSteps: [0, 3, 6, 8, 11, 14], finalShift: 12,
-      chords: [[57, 60, 64, 69], [53, 57, 60, 65], [48, 55, 60, 64], [55, 59, 62, 67]],
-      bChords: [[50, 57, 60, 65], [53, 57, 60, 65], [52, 56, 59, 64], [52, 56, 59, 64]],
-      roots: [33, 29, 36, 31], bRoots: [38, 29, 28, 28],
-      lead: { 0: [76, 3], 3: [79, 3], 6: [81, 4], 10: [79, 3], 13: [76, 3], 16: [77, 3], 19: [76, 3], 22: [72, 4], 26: [76, 6], 32: [76, 3], 35: [79, 3], 38: [84, 4], 42: [83, 3], 45: [81, 3], 48: [79, 6], 54: [76, 4], 58: [74, 6] },
-      vLead: { 16: [77, 3], 22: [72, 4], 48: [79, 4], 56: [74, 6] },
-      bLead: { 0: [81, 6], 8: [77, 6], 16: [81, 6], 24: [79, 6], 32: [76, 6], 40: [80, 6], 48: [83, 6], 56: [88, 6] },
-      kick: [0, 4, 8, 12], snare: [3, 6, 11, 14], rim: [3, 6, 11, 14], hat: [0, 2, 4, 6, 8, 10, 12, 14],
-    },
-    {
-      id: 'festival-drop', title: 'Festival Drop', style: 'EDM / Progressive House', bpm: 128, keyLabel: 'F# minor',
-      sections: SEC_36, swing: 0, reverbSend: 0.28, delay: 0.26, leadWave: 'sawtooth', bassWave: 'sawtooth', padWave: 'sawtooth',
-      leadCut: 4600, bassCut: 1100, padCut: 2600, bassMode: 'offbeat', analogBass: true, crashOnChorus: true, chordMode: 'steps', chordSteps: [1, 5, 9, 13], vChordSteps: [1, 9], finalShift: 12,
-      chords: [[54, 61, 66, 69, 73], [50, 57, 62, 66, 69], [57, 64, 69, 73, 76], [52, 59, 64, 68, 71]],
-      bChords: [[59, 62, 66, 69, 73], [50, 57, 62, 66, 69], [56, 61, 64, 68, 73], [56, 61, 65, 68, 73]],
-      roots: [30, 26, 33, 28], bRoots: [35, 26, 37, 37],
-      lead: { 0: [81, 3], 3: [85, 3], 6: [88, 4], 10: [85, 2], 12: [83, 4], 16: [81, 3], 19: [85, 3], 22: [86, 4], 26: [85, 2], 28: [81, 4], 32: [85, 3], 35: [88, 3], 38: [90, 4], 42: [88, 2], 44: [85, 4], 48: [83, 4], 52: [80, 4], 56: [81, 4], 60: [83, 4] },
-      vLead: { 0: [78, 4], 8: [81, 4], 16: [74, 4], 24: [78, 4], 32: [81, 4], 40: [85, 4], 48: [83, 4], 56: [80, 4] },
-      bLead: { 0: [86, 6], 8: [85, 6], 16: [81, 6], 24: [86, 6], 32: [85, 6], 40: [88, 6], 48: [89, 6], 56: [92, 6] },
-      kick: [0, 4, 8, 12], snare: [4, 12], openHat: [2, 6, 10, 14], hat: [],
-    },
-    {
-      id: 'suburban-static', title: 'Suburban Static', style: 'Alt-Rock / Pop-Punk', bpm: 158, keyLabel: 'D major',
-      sections: SEC_44, swing: 0, reverbSend: 0.14, delay: 0.10, leadWave: 'sawtooth', bassWave: 'sawtooth', padWave: 'sawtooth',
-      leadCut: 3600, bassCut: 860, padCut: 2700, bassMode: 'drive8', analogBass: true, guitarMode: true, crashOnChorus: true, rockFill: true, chordMode: 'steps', chordSteps: [0, 2, 4, 6, 8, 10, 12, 14], vChordSteps: [0, 4, 8, 12], finalShift: -12,
-      chords: [[50, 57, 62], [45, 52, 57], [47, 54, 59], [43, 50, 55]],
-      bChords: [[47, 54, 59], [43, 50, 55], [50, 57, 62], [45, 52, 57]],
-      roots: [38, 33, 35, 31], bRoots: [35, 31, 38, 33],
-      lead: { 0: [78, 4], 4: [81, 4], 8: [78, 4], 12: [76, 4], 16: [74, 4], 20: [76, 4], 24: [78, 8], 32: [79, 4], 36: [78, 4], 40: [76, 4], 44: [74, 4], 48: [74, 6], 54: [76, 2], 56: [78, 8] },
-      vLead: { 16: [74, 4], 24: [76, 6], 48: [78, 4], 56: [76, 6] },
-      bLead: { 0: [83, 6], 8: [81, 6], 16: [79, 6], 24: [83, 6], 32: [86, 6], 40: [83, 6], 48: [81, 8], 56: [85, 8] },
-      kick: [0, 6, 8, 14], snare: [4, 12], hat: [0, 2, 4, 6, 8, 10, 12, 14],
-    },
-    {
-      id: 'gravel-road-two-step', title: 'Gravel Road Two-Step', style: 'Classic Country / Honky-Tonk', bpm: 112, keyLabel: 'G major',
-      sections: SEC_32, swing: 0.09, reverbSend: 0.22, delay: 0.16, leadWave: 'triangle', bassWave: 'triangle', padWave: 'triangle',
-      leadCut: 3200, bassCut: 650, padCut: 2400, bassMode: 'countryWalk', chordMode: 'countryStrum', leadMode: 'twang', finalShift: -12,
-      chords: [[55, 59, 62, 67, 71], [48, 55, 60, 64, 67], [55, 59, 62, 67, 71], [50, 57, 62, 66, 69]],
-      bChords: [[52, 59, 62, 67, 71], [48, 55, 60, 64, 67], [55, 59, 62, 67, 71], [50, 57, 60, 66, 69]],
-      bassMap: { 0: [43, 3.6], 8: [38, 3.2], 12: [43, 1.8], 14: [47, 1.8], 16: [48, 3.6], 24: [43, 3.2], 28: [47, 1.8], 30: [45, 1.8], 32: [43, 3.6], 40: [47, 3.2], 44: [48, 1.8], 46: [49, 1.8], 48: [50, 3.6], 56: [45, 3.2], 60: [38, 1.8], 62: [42, 1.8] },
-      bBassMap: { 0: [40, 3.6], 8: [47, 3.2], 12: [45, 1.8], 14: [47, 1.8], 16: [48, 3.6], 24: [43, 3.2], 28: [47, 1.8], 30: [45, 1.8], 32: [43, 3.6], 40: [38, 3.2], 44: [47, 1.8], 46: [49, 1.8], 48: [50, 3.6], 56: [45, 3.2], 60: [38, 1.8], 62: [42, 1.8] },
-      strumMap: { 0: [1, 0.14], 4: [1, 0.20], 6: [-1, 0.11], 8: [1, 0.13], 10: [-1, 0.10], 12: [1, 0.20], 14: [-1, 0.12] },
-      banjoRoll: [0, 2, 4, 3, 2, 4, 1, 2],
-      steelMap: { 10: [69, 71, 0.26, 6], 26: [62, 64, 0.26, 6], 42: [69, 71, 0.26, 6], 56: [64, 66, 0.30, 8] },
-      bSteelMap: { 0: [74, 76, 0.34, 10], 10: [71, 74, 0.24, 6], 16: [74, 76, 0.34, 10], 26: [76, 79, 0.28, 6], 32: [81, 83, 0.36, 10], 42: [79, 81, 0.26, 6], 48: [76, 78, 0.38, 12] },
-      lead: { 0: [74, 2], 2: [76, 2], 4: [79, 3], 7: [76, 1], 8: [74, 2], 10: [71, 3], 13: [74, 3], 16: [76, 3], 19: [79, 3], 22: [81, 4], 26: [79, 2], 28: [76, 4], 32: [79, 2], 34: [81, 2], 36: [83, 4], 40: [81, 2], 42: [79, 2], 44: [76, 2], 46: [74, 2], 48: [78, 3], 51: [76, 3], 54: [74, 2], 56: [72, 2], 58: [71, 2], 60: [69, 2], 62: [67, 2] },
-      vLead: { 0: [71, 3], 4: [74, 3], 8: [71, 2], 16: [76, 3], 20: [72, 3], 32: [74, 3], 36: [79, 4], 48: [78, 3], 52: [74, 4] },
-      bLead: { 12: [79, 3], 28: [76, 3], 44: [74, 3], 60: [78, 4] },
-      kick: [0, 8], snare: [4, 12], rim: [4, 12], brush: [0, 2, 3, 4, 6, 8, 10, 11, 12, 14], hat: [],
-    },
-    {
-      id: 'southside-shuffle', title: 'Southside Shuffle', style: 'Chicago Blues Shuffle', bpm: 116, keyLabel: 'E7',
-      sections: [['hookIntro', 12], ['verseA', 12], ['chorusFinal', 12]], swing: 0, eighthSwing: 0.667, reverbSend: 0.26, delay: 0.08,
-      prog: ['E', 'A', 'E', 'E', 'A', 'A', 'E', 'E', 'B', 'A', 'E', 'B'],
-      boogie: {
-        E: [[40, 47], [40, 47], [40, 49], [40, 49], [40, 50], [40, 49], [40, 47], [40, 49]],
-        A: [[45, 52], [45, 52], [45, 54], [45, 54], [45, 55], [45, 54], [45, 52], [45, 54]],
-        B: [[47, 54], [47, 54], [47, 56], [47, 56], [47, 57], [47, 56], [47, 54], [47, 56]],
-      },
-      pChords: { E: [52, 56, 59, 62], A: [57, 61, 64, 67], B: [59, 63, 66, 69] },
-      pCrush: { E: [55, 56], A: [60, 61], B: [62, 63] },
-      walk: [
-        [40, 44, 47, 49], [45, 49, 52, 54], [40, 44, 47, 49], [50, 49, 47, 44],
-        [45, 49, 52, 54], [45, 43, 42, 41], [40, 44, 47, 49], [40, 44, 46, 47],
-        [47, 51, 54, 52], [45, 44, 43, 42], [40, 38, 37, 36], [35, 38, 39, 40],
-      ],
-      harpHead: {
-        0: [67, 68, 0.12, 4], 6: [71, 71, 0, 2], 8: [74, 76, 0.14, 4], 14: [74, 74, 0, 2],
-        16: [72, 73, 0.12, 4], 22: [71, 71, 0, 2], 24: [69, 69, 0, 4], 30: [67, 67, 0, 2],
-        32: [67, 68, 0.14, 6], 40: [64, 64, 0, 6], 56: [67, 68, 0.10, 2], 58: [71, 71, 0, 2], 60: [74, 74, 0, 4],
-        64: [76, 76, 0, 4], 70: [74, 74, 0, 2], 72: [72, 73, 0.14, 6],
-        80: [74, 76, 0.16, 6], 88: [74, 74, 0, 2], 90: [71, 71, 0, 2], 92: [69, 69, 0, 4],
-        96: [67, 68, 0.14, 6], 104: [64, 64, 0, 6], 120: [71, 71, 0, 2], 122: [74, 74, 0, 2], 124: [75, 76, 0.12, 4],
-        128: [78, 78, 0, 4], 134: [76, 76, 0, 2], 136: [74, 75, 0.12, 6],
-        144: [76, 76, 0, 4], 150: [74, 74, 0, 2], 152: [72, 73, 0.12, 4], 158: [71, 71, 0, 2],
-        160: [67, 68, 0.12, 4], 166: [64, 64, 0, 4], 176: [71, 71, 0, 4], 182: [74, 75, 0.14, 6],
-      },
-      vGtr: {
-        4: [67, 68, 0.10, 2], 6: [71, 71, 0, 2], 8: [74, 76, 0.14, 4], 12: [71, 71, 0, 2],
-        20: [72, 73, 0.12, 4], 24: [69, 69, 0, 2], 26: [67, 68, 0.10, 4],
-        36: [67, 68, 0.12, 2], 38: [71, 71, 0, 2], 40: [74, 74, 0, 4], 44: [71, 71, 0, 2],
-        52: [69, 71, 0.12, 4], 56: [67, 68, 0.12, 4], 60: [64, 64, 0, 4],
-        64: [74, 76, 0.14, 4], 70: [72, 73, 0.10, 2], 72: [69, 69, 0, 4], 78: [67, 67, 0, 2],
-        80: [69, 71, 0.14, 4], 86: [72, 73, 0.12, 4], 92: [69, 69, 0, 4], 96: [67, 68, 0.12, 4], 102: [64, 64, 0, 4],
-        128: [74, 75, 0.14, 4], 134: [71, 71, 0, 2], 136: [76, 76, 0, 4], 140: [74, 74, 0, 4],
-        144: [72, 73, 0.14, 4], 150: [69, 69, 0, 2], 152: [67, 68, 0.12, 4],
-        160: [64, 64, 0, 4], 176: [71, 71, 0, 2], 178: [74, 75, 0.12, 4], 184: [76, 76, 0, 4],
-      },
-      vHarp: { 14: [64, 64, 0, 2], 30: [64, 64, 0, 2], 108: [67, 68, 0.12, 4], 114: [71, 71, 0, 4], 120: [74, 76, 0.14, 6], 166: [67, 68, 0.12, 4], 172: [64, 64, 0, 4] },
-      fGtr: {
-        0: [74, 76, 0.14, 4], 6: [79, 80, 0.14, 4], 12: [76, 76, 0, 4],
-        16: [79, 80, 0.12, 4], 22: [76, 76, 0, 2], 24: [74, 74, 0, 4], 28: [72, 73, 0.12, 4],
-        64: [79, 81, 0.16, 6], 72: [79, 79, 0, 2], 74: [76, 76, 0, 2], 76: [74, 74, 0, 4],
-        80: [72, 73, 0.14, 4], 86: [76, 76, 0, 4], 92: [74, 74, 0, 4],
-        128: [81, 83, 0.16, 6], 136: [81, 81, 0, 2], 138: [78, 78, 0, 2], 140: [75, 75, 0, 4],
-        144: [79, 81, 0.14, 4], 150: [76, 76, 0, 2], 152: [72, 73, 0.14, 6],
-        160: [76, 76, 0, 4], 164: [74, 74, 0, 4], 168: [73, 73, 0, 4], 172: [72, 72, 0, 4],
-        176: [71, 71, 0, 4], 182: [74, 75, 0.14, 6],
-      },
-      fHarp: {
-        32: [74, 76, 0.14, 4], 38: [74, 74, 0, 2], 40: [71, 71, 0, 4], 46: [67, 68, 0.12, 4], 52: [71, 71, 0, 4], 58: [74, 76, 0.14, 6],
-        96: [74, 76, 0.14, 6], 104: [74, 74, 0, 2], 106: [71, 71, 0, 2], 108: [67, 68, 0.14, 6], 118: [71, 71, 0, 2], 120: [74, 76, 0.14, 6],
-        180: [71, 71, 0, 2], 184: [74, 75, 0.14, 6],
-      },
-      scheduleCustom: function (engine, song, sec, barStep, totalStep, schedTime, stepDur) {
-        const barIn12 = sec.barInSec % 12;
-        const stepIn12 = barIn12 * STEPS_PER_BAR + barStep;
-        const chordKey = song.prog[barIn12];
-        const isStopTime = sec.name === 'verseA' && barIn12 < 4;
-        const allowRhythm = !isStopTime || barStep === 0;
-        if (allowRhythm && (barStep % 4 === 0 || barStep === 14)) {
-          const walkBar = song.walk[barIn12];
-          const bassMidi = barStep === 14 ? walkBar[3] : walkBar[barStep / 4];
-          playPluck(engine, bassMidi, schedTime, stepDur * (barStep === 14 ? 1.5 : 3.4), barStep === 0 ? 0.42 : (barStep === 14 ? 0.24 : 0.34), 0.14, 0, 0, engine.dryBus);
-        }
-        if (allowRhythm && barStep % 2 === 0) {
-          if (barIn12 === 10) {
-            const turnLower = [52, 50, 49, 48][Math.floor(barStep / 4)];
-            const turnScale = barStep % 4 === 0 ? 0.50 : 0.32;
-            playOverdrivenGuitar(engine, 64, schedTime, stepDur * 1.6, turnScale, 0.72, false);
-            playOverdrivenGuitar(engine, turnLower, schedTime, stepDur * 1.6, turnScale, 0.66, false);
-          } else if (barIn12 === 11) {
-            if (barStep === 0 || barStep === 6 || barStep === 12) {
-              const turnChord = [47, 51, 54, 57];
-              for (let idx = 0; idx < turnChord.length; idx++) { playOverdrivenGuitar(engine, turnChord[idx], schedTime + idx * 0.008, stepDur * 2.2, 0.34, 0.70, false); }
-            }
-          } else {
-            const lumpPair = song.boogie[chordKey][barStep / 2];
-            const lumpScale = barStep % 4 === 0 ? 0.48 : 0.34;
-            playOverdrivenGuitar(engine, lumpPair[0], schedTime, stepDur * (barStep % 4 === 0 ? 2.0 : 1.1), lumpScale, 0.62, false);
-            playOverdrivenGuitar(engine, lumpPair[1], schedTime + 0.006, stepDur * (barStep % 4 === 0 ? 2.0 : 1.1), lumpScale * 0.9, 0.68, false);
-          }
-        }
-        if (allowRhythm && (barStep === 0 || barStep === 4 || barStep === 6 || barStep === 12 || barStep === 14)) {
-          const isAccent = barStep === 0 || barStep === 4 || barStep === 12;
-          const pGain = isAccent ? 0.072 : 0.045;
-          if (isAccent && (barStep === 0 || sec.isFinal)) {
-            const crush = song.pCrush[chordKey];
-            playBluesPiano(engine, crush[0], schedTime, stepDur * 0.45, pGain * 0.8, 0.36);
-            playBluesPiano(engine, crush[1], schedTime + 0.022, stepDur * 2.0, pGain * 1.1, 0.36);
-          }
-          if (barStep !== 0 || isStopTime || sec.isFinal) {
-            const pChord = song.pChords[chordKey];
-            for (let idx = 0; idx < pChord.length; idx++) { playBluesPiano(engine, pChord[idx], schedTime + idx * 0.005, stepDur * (isAccent ? 1.8 : 1.1), pGain, 0.36); }
-          }
-        }
-        if (barStep === 0 && (barIn12 === 0 || (sec.name === 'verseA' && barIn12 === 4) || (sec.isFinal && barIn12 === 8))) { playCrash(engine, schedTime, 0.13, -0.24); }
-        if (allowRhythm) {
-          if (barStep === 0 || barStep === 8 || (barStep === 14 && barIn12 % 2 === 1)) { playKick(engine, schedTime, barStep === 14 ? 0.28 : 0.46); }
-          if (barStep === 4 || barStep === 12 || (isStopTime && barStep === 0)) { playSnare(engine, schedTime, 0.30, 188, 1750, 0.16); }
-          else if (barStep === 6 || barStep === 14) { playSnare(engine, schedTime, 0.075, 190, 1600, 0.09); }
-          if (barStep % 4 === 0 || barStep === 6 || barStep === 14) { playRide(engine, schedTime, barStep % 4 === 0 ? 0.11 : 0.075, barStep % 4 === 0 ? 0.28 : 0.16, 0.28); }
-        }
-        if (barIn12 === 11 && barStep >= 12) {
-          if (barStep === 12) { playSnare(engine, schedTime, 0.28, 185, 1650, 0.15); }
-          else if (barStep === 14) { playSnare(engine, schedTime, 0.24, 190, 1700, 0.13); playTom(engine, schedTime, 0.25, 140, 76, 0.18, 0.22); }
-          else if (barStep === 15) { playKick(engine, schedTime, 0.36); }
-        }
-        const harpMap = sec.name === 'hookIntro' ? song.harpHead : (sec.name === 'verseA' ? song.vHarp : song.fHarp);
-        const hSpec = harpMap[stepIn12];
-        if (hSpec) { playBluesHarp(engine, hSpec[0], hSpec[1], hSpec[2], schedTime, stepDur * hSpec[3] * 0.94, sec.name === 'verseA' ? 0.46 : 0.56); }
-        const gtrMap = sec.name === 'verseA' ? song.vGtr : (sec.isFinal ? song.fGtr : null);
-        const gSpec = gtrMap ? gtrMap[stepIn12] : null;
-        if (gSpec) { playBluesLead(engine, gSpec[0], gSpec[1], gSpec[2], schedTime, stepDur * gSpec[3] * 0.95, 0.58); }
-      },
-    },
-  ];
-
-  const SONGS = RAW_SONGS.map(function (song) {
-    let totalBars = 0;
-    for (let secIndex = 0; secIndex < song.sections.length; secIndex++) { totalBars += song.sections[secIndex][1]; }
-    return Object.assign({}, song, {
-      totalBars: totalBars,
-      loopDurationSeconds: (totalBars * 4 * 60) / song.bpm,
-      synthesisSummary: 'Compact spectral match (Karplus + shared amp cabinet + analog bass + stereo reverb/delay + pedal steel/brushes)',
-    });
-  });
-
-  function resolveSection(song, barIndex) {
-    let offset = 0;
-    const wrappedBar = barIndex % song.totalBars;
-    for (let secIndex = 0; secIndex < song.sections.length; secIndex++) {
-      const entry = song.sections[secIndex];
-      if (wrappedBar < offset + entry[1]) {
-        const name = entry[0];
-        const barInSec = wrappedBar - offset;
-        return {
-          name: name, label: SECTION_LABELS[name], barInSec: barInSec, secBars: entry[1],
-          isLastBar: barInSec === entry[1] - 1, isBridge: name === 'bridge',
-          isChorus: name === 'chorusA' || name === 'chorusFinal', isFinal: name === 'chorusFinal',
-        };
-      }
-      offset += entry[1];
-    }
-    return { name: 'hookIntro', label: SECTION_LABELS.hookIntro, barInSec: 0, secBars: 4, isLastBar: false, isBridge: false, isChorus: false, isFinal: false };
-  }
-
-  function triggerBassNote(engine, song, midiNote, startTime, durationSeconds, gainLevel) {
-    if (song.analogBass) {
-      playAnalogBass(engine, midiNote, startTime, durationSeconds, gainLevel, song.bassCut, Math.max(180, song.bassCut * 0.32));
-    } else {
-      playVoice(engine, song.bassWave, midiNote, startTime, durationSeconds, gainLevel, song.bassCut, 0, null, 0);
-    }
-  }
-
-  function scheduleBass(engine, song, sec, barStep, phraseBar, twoBarStep, phraseStep, startTime, stepDur) {
-    const roots = sec.isBridge ? song.bRoots : song.roots;
-    if (song.bassMode === 'map2') {
-      const spec = (sec.isBridge ? song.bBassMap : song.bassMap)[twoBarStep];
-      if (spec && (!sec.isBridge || sec.barInSec >= 2 || barStep === 0 || barStep === 6)) {
-        triggerBassNote(engine, song, spec[0], startTime, stepDur * spec[1], 0.26);
-        if (song.kickWithBass) { playKick(engine, startTime, 0.44); }
-      }
-      return;
-    }
-    if (song.bassMode === 'map4') {
-      const spec = (sec.isBridge ? song.bBassMap : song.bassMap)[phraseStep];
-      if (spec && (!sec.isBridge || sec.barInSec >= 2 || barStep === 0 || barStep === 8)) {
-        triggerBassNote(engine, song, spec[0], startTime, stepDur * spec[1], 0.28);
-      }
-      return;
-    }
-    if (song.bassMode === 'hardrock' && barStep % 2 === 0 && (!sec.isBridge || sec.barInSec >= 2 || barStep % 8 === 0)) {
-      const bassMidi = sec.isBridge ? song.bridgeBassRoots[Math.floor(twoBarStep / 8)] : song.riffBassRoots[Math.floor(phraseStep / 8)];
-      triggerBassNote(engine, song, bassMidi, startTime, stepDur * 1.5, 0.25);
-    } else if (song.bassMode === 'pulse16' && (!sec.isBridge || sec.barInSec >= 2 || barStep % 4 === 0)) {
-      triggerBassNote(engine, song, roots[phraseBar] + (barStep % 4 === 2 ? 12 : 0), startTime, stepDur * 0.88, 0.22);
-    } else if (song.bassMode === 'oct16') {
-      triggerBassNote(engine, song, roots[phraseBar] + (barStep % 2 === 1 ? 12 : 0), startTime, stepDur * 0.88, 0.22);
-    } else if (song.bassMode === 'oct8' && barStep % 2 === 0 && (!sec.isBridge || barStep % 4 === 0)) {
-      triggerBassNote(engine, song, roots[phraseBar] + (barStep % 4 === 2 ? 12 : 0), startTime, stepDur * 1.4, 0.24);
-    } else if (song.bassMode === 'drive8' && barStep % 2 === 0) {
-      triggerBassNote(engine, song, roots[phraseBar], startTime, stepDur * 1.65, 0.24);
-    } else if (song.bassMode === 'dembow' && (barStep === 0 || barStep === 6 || barStep === 8 || barStep === 14) && (!sec.isBridge || barStep === 0)) {
-      triggerBassNote(engine, song, roots[phraseBar], startTime, stepDur * 3.2, 0.28);
-    } else if (song.bassMode === 'offbeat' && [2, 3, 6, 7, 10, 11, 14, 15].indexOf(barStep) !== -1 && (!sec.isBridge || barStep % 4 === 2)) {
-      triggerBassNote(engine, song, roots[phraseBar] + (barStep % 4 === 3 ? 12 : 0), startTime, stepDur * 0.92, 0.24);
-    } else if (song.bassMode === 'countryWalk') {
-      const walkMap = sec.isBridge ? song.bBassMap : song.bassMap;
-      const walkSpec = walkMap[phraseStep];
-      if (walkSpec && (!sec.isBridge || sec.barInSec >= 2 || barStep === 0 || barStep === 8)) {
-        playPluck(engine, walkSpec[0], startTime, stepDur * walkSpec[1], 0.36, 0.16, 0, 0, engine.dryBus);
-      }
-    } else if (song.bassMode === 'country' && (barStep === 0 || barStep === 8)) {
-      const chord = (sec.isBridge ? song.bChords : song.chords)[phraseBar];
-      triggerBassNote(engine, song, chord[0] - 12 + (barStep === 8 ? 7 : 0), startTime, stepDur * 3.4, 0.25);
-    }
-  }
-
-  function scheduleChords(engine, song, sec, barStep, phraseBar, twoBarStep, phraseStep, totalStep, startTime, stepDur) {
-    if (song.chordMode === 'riffMap') {
-      const map = sec.isBridge ? song.bRiffMap : (sec.name === 'verseA' ? song.vRiffMap : song.riffMap);
-      const spec = map[sec.isBridge ? twoBarStep : phraseStep];
-      if (spec) {
-        for (let idx = 0; idx < spec[0].length; idx++) {
-          playOverdrivenGuitar(engine, spec[0][idx], startTime, stepDur * spec[1] * 0.9, 0.55, 0.72, false);
-        }
-      }
-      return;
-    }
-    const chords = sec.isBridge ? song.bChords : song.chords;
-    const chord = chords[song.twoBar ? (sec.barInSec % 2) : phraseBar];
-    if (song.chordMode === 'arp') {
-      if (sec.name !== 'verseA' || barStep % 2 === 0) {
-        playVoice(engine, song.padWave, chord[totalStep % chord.length], startTime, stepDur * 0.85, 0.08, song.padCut, 0.05, null, -0.25);
-      }
-    } else if (song.chordMode === 'pad' && barStep === 0) {
-      for (let idx = 0; idx < chord.length; idx++) { playVoice(engine, song.padWave, chord[idx], startTime, stepDur * 15, 0.06, song.padCut, song.delay * 0.6, null, -0.25); }
-    } else if (song.chordMode === 'skank' && (barStep === 2 || barStep === 6 || barStep === 10 || barStep === 14)) {
-      for (let idx = 0; idx < chord.length; idx++) { playVoice(engine, song.padWave, chord[idx], startTime + idx * 0.005, stepDur * 0.95, 0.065, song.padCut, song.delay, null, -0.3); }
-    } else if (song.chordMode === 'reggaeBubble') {
-      if (barStep === 4 || barStep === 12) {
-        for (let idx = 0; idx < chord.length; idx++) {
-          playPluck(engine, chord[idx] + 12, startTime + idx * 0.006, stepDur * 0.88, 0.135, 0.74, 0.34, song.delay * 0.5, engine.wetBus);
-        }
-      }
-      if (sec.name !== 'verseA' && (barStep === 3 || barStep === 4 || barStep === 6 || barStep === 7 || barStep === 11 || barStep === 12 || barStep === 14 || barStep === 15)) {
-        const bubbleGain = (barStep === 4 || barStep === 12) ? 0.044 : 0.028;
-        for (let idx = 0; idx < chord.length; idx++) {
-          playVoice(engine, 'triangle', chord[idx], startTime, stepDur * 0.65, bubbleGain, 2100, 0, null, -0.34);
-        }
-      }
-      if ((sec.isChorus || sec.isBridge) && barStep === 0) {
-        for (let idx = 0; idx < chord.length; idx++) {
-          playVoice(engine, 'triangle', chord[idx], startTime, stepDur * 5.0, 0.032, 1600, song.delay * 0.3, null, -0.24);
-        }
-      }
-    } else if (song.chordMode === 'countryStrum') {
-      const strumSpec = song.strumMap[barStep];
-      const strumAllowed = (!sec.isBridge || sec.barInSec >= 2 || barStep % 4 === 0) && (sec.name !== 'verseA' || barStep === 0 || barStep === 4 || barStep === 8 || barStep === 12 || barStep === 14);
-      if (strumSpec && strumAllowed) {
-        const strumDir = strumSpec[0];
-        for (let idx = 0; idx < chord.length; idx++) {
-          const orderIdx = strumDir > 0 ? idx : chord.length - 1 - idx;
-          playPluck(engine, chord[idx], startTime + orderIdx * 0.011, stepDur * 2.1, strumSpec[1] * 0.58, 0.58, -0.28, 0, engine.wetBus);
-        }
-      }
-      if (song.banjoRoll && !sec.isBridge && (sec.isChorus || ((sec.name === 'hookIntro' || sec.name === 'verseB') && barStep % 2 === 0))) {
-        const rollPos = song.banjoRoll[totalStep % song.banjoRoll.length];
-        const banjoMidi = chord[rollPos % chord.length] + 12;
-        playPluck(engine, banjoMidi, startTime, stepDur * 1.4, sec.isChorus ? 0.085 : 0.06, 0.93, 0.38, 0, engine.wetBus);
-      }
-      const steelMap = sec.isBridge ? song.bSteelMap : (sec.name !== 'hookIntro' ? song.steelMap : null);
-      const steelSpec = steelMap ? steelMap[phraseStep] : null;
-      if (steelSpec) {
-        playPedalSteel(engine, steelSpec[0], steelSpec[1], steelSpec[2], startTime, stepDur * steelSpec[3], sec.isBridge ? 0.13 : 0.095, -0.32);
-      }
-    } else if (song.chordMode === 'steps') {
-      const steps = sec.name === 'verseA' && song.vChordSteps ? song.vChordSteps : song.chordSteps;
-      if (steps.indexOf(barStep) !== -1) {
-        for (let idx = 0; idx < chord.length; idx++) {
-          if (song.guitarMode) { playOverdrivenGuitar(engine, chord[idx], startTime + idx * 0.008, stepDur * 1.6, 0.5, 0.72, false); }
-          else { playVoice(engine, song.padWave, chord[idx], startTime, stepDur * 1.8, 0.075, song.padCut, song.delay * 0.4, null, -0.25); }
-        }
-      }
-    }
-  }
-
-  function scheduleStep(engine, song, totalStep, startTime, stepDur) {
-    const barIndex = Math.floor(totalStep / STEPS_PER_BAR);
-    const barStep = totalStep % STEPS_PER_BAR;
-    const sec = resolveSection(song, barIndex);
-    const phraseBar = sec.barInSec % 4;
-    const twoBarStep = (sec.barInSec % 2) * STEPS_PER_BAR + barStep;
-    const phraseStep = phraseBar * STEPS_PER_BAR + barStep;
-    const eighthSwing = (barStep % 4 === 2 && song.eighthSwing) ? stepDur * song.eighthSwing : 0;
-    const schedTime = startTime + ((barStep % 2 === 1 && song.swing) ? stepDur * song.swing : 0) + eighthSwing;
-    if (typeof song.scheduleCustom === 'function') {
-      song.scheduleCustom(engine, song, sec, barStep, totalStep, schedTime, stepDur);
-      return;
-    }
-
-    scheduleBass(engine, song, sec, barStep, phraseBar, twoBarStep, phraseStep, schedTime, stepDur);
-    scheduleChords(engine, song, sec, barStep, phraseBar, twoBarStep, phraseStep, totalStep, schedTime, stepDur);
-
-    const allowDrums = !sec.isBridge || sec.barInSec >= Math.floor(sec.secBars / 2);
-    if (song.crashOnChorus && sec.isChorus && sec.barInSec === 0 && barStep === 0) { playCrash(engine, schedTime, 0.11, -0.3); }
-    if (allowDrums && song.kick.indexOf(barStep) !== -1) { playKick(engine, schedTime, 0.48); }
-    if (allowDrums && song.snare && song.snare.indexOf(barStep) !== -1) { playSnare(engine, schedTime, 0.31, 185, 1600, 0.17); }
-    if (allowDrums && song.ghostSnare && song.ghostSnare.indexOf(barStep) !== -1) { playSnare(engine, schedTime, 0.11, 185, 1600, 0.12); }
-    if (allowDrums && song.rim && song.rim.indexOf(barStep) !== -1) { playVoice(engine, 'triangle', 80, schedTime, 0.04, 0.2, 2600, 0.25, null, -0.2); }
-    if (song.brush && song.brush.indexOf(barStep) !== -1) {
-      const isBackbeat = barStep === 4 || barStep === 12;
-      playBrush(engine, schedTime, isBackbeat ? 0.16 : 0.075, isBackbeat ? 0.10 : 0.045, 0.14);
-    }
-    if (song.openHat && song.openHat.indexOf(barStep) !== -1) { playHat(engine, schedTime, 0.11, 0.16, 0.15); }
-    else if (song.hat && song.hat.indexOf(barStep) !== -1) { playHat(engine, schedTime, barStep % 4 === 0 ? 0.095 : 0.065, 0.06, 0.15); }
-    if (sec.name !== 'verseA' && song.hatRolls && song.hatRolls.indexOf(barStep) !== -1) { playHat(engine, schedTime + stepDur * 0.5, 0.06, 0.04, 0.18); }
-    if (sec.isLastBar && barStep >= 12) {
-      if (song.rockFill) {
-        if (barStep === 12) { playTom(engine, schedTime, 0.30, 210, 115, 0.16, -0.35); }
-        else if (barStep === 13) { playTom(engine, schedTime, 0.30, 165, 92, 0.17, 0.0); }
-        else if (barStep === 14) { playSnare(engine, schedTime, 0.25, 190, 1700, 0.14); playTom(engine, schedTime, 0.26, 120, 68, 0.19, 0.35); }
-        else if (barStep === 15) { playSnare(engine, schedTime, 0.31, 195, 1850, 0.18); }
-      } else if (barStep === 12 || barStep === 14 || barStep === 15) {
-        if (barStep === 15) { playTom(engine, schedTime, 0.26, 175, 85, 0.18, 0.25); }
-        else { playSnare(engine, schedTime, 0.24, 190, 1700, 0.14); }
-      }
-    }
-
-    const leadMap = sec.isBridge ? song.bLead : (sec.name === 'verseA' ? song.vLead : song.lead);
-    const leadKey = (song.twoBar || (sec.isBridge && song.bridgeTwoBar)) ? twoBarStep : phraseStep;
-    const spec = leadMap[leadKey];
-    if (spec) {
-      const dur = stepDur * spec[1] * 0.92;
-      if (Array.isArray(spec[0])) {
-        for (let idx = 0; idx < spec[0].length; idx++) {
-          playVoice(engine, song.leadWave, spec[0][idx] + (sec.isFinal && idx === spec[0].length - 1 ? 12 : 0), schedTime, dur, 0.09, song.leadCut, song.delay, null, 0.3);
-        }
-      } else if (song.guitarMode) {
-        const shift = (sec.isFinal && song.finalShiftReplace) ? song.finalShift : 0;
-        playOverdrivenGuitar(engine, spec[0] + shift, schedTime, dur, 1.0, 0.8, true);
-        if (sec.isFinal && song.finalShift && !song.finalShiftReplace) { playOverdrivenGuitar(engine, spec[0] + song.finalShift, schedTime, dur, 0.6, 0.8, true); }
-      } else if (song.leadMode === 'twang') {
-        playPluck(engine, spec[0], schedTime, dur, 0.24, 0.86, 0.22, song.delay, engine.wetBus);
-        if (sec.isFinal && song.finalShift) { playPluck(engine, spec[0] + song.finalShift, schedTime, dur, 0.14, 0.72, -0.18, song.delay * 0.5, engine.wetBus); }
-      } else {
-        playVoice(engine, song.leadWave, spec[0], schedTime, dur, 0.15, song.leadCut, song.delay, spec[2], 0.3);
-        if (sec.isFinal && song.finalShift) { playVoice(engine, 'triangle', spec[0] + song.finalShift, schedTime, dur, 0.07, song.leadCut, song.delay, null, 0.3); }
-      }
-    }
-  }
-
-  function resolveSongIndex(songIndexOrId) {
-    if (typeof songIndexOrId === 'number' && Number.isInteger(songIndexOrId)) { return ((songIndexOrId % SONGS.length) + SONGS.length) % SONGS.length; }
-    for (let songIndex = 0; songIndex < SONGS.length; songIndex++) { if (SONGS[songIndex].id === songIndexOrId) { return songIndex; } }
-    return 0;
-  }
-
-  function getSongById(songId) {
-    for (let songIndex = 0; songIndex < SONGS.length; songIndex++) { if (SONGS[songIndex].id === songId) { return SONGS[songIndex]; } }
-    return SONGS[0];
-  }
-
-  function pickRandomSong(excludeId) {
-    const pool = SONGS.filter(function (entry) { return entry.id !== excludeId; });
-    const list = pool.length > 0 ? pool : SONGS;
-    return list[Math.floor(Math.random() * list.length)];
-  }
-
-  function createPlayer(config) {
-    const opts = config || {};
-    let engine = null;
-    let volume = typeof opts.volume === 'number' ? opts.volume : 0.85;
-    let activeSongIndex = 0;
-    let isPlaying = false;
-    let timerId = null;
-    let nextStepIndex = 0;
-    let nextStepTime = 0;
-    let elapsedOffset = 0;
-    let startedAt = 0;
-
-    function getState() {
-      const song = SONGS[activeSongIndex];
-      const rawElapsed = isPlaying && engine ? elapsedOffset + Math.max(0, engine.audioCtx.currentTime - startedAt) : 0;
-      const elapsedSeconds = rawElapsed % song.loopDurationSeconds;
-      const currentBar = Math.floor((elapsedSeconds / song.loopDurationSeconds) * song.totalBars);
-      return {
-        playing: isPlaying, songIndex: activeSongIndex, totalSongs: SONGS.length,
-        id: song.id, title: song.title, style: song.style, bpm: song.bpm,
-        loopDurationSeconds: song.loopDurationSeconds, elapsedSeconds: elapsedSeconds,
-        sectionLabel: isPlaying ? resolveSection(song, currentBar).label : '',
-      };
-    }
-
-    function notify() { if (typeof opts.onStateChange === 'function') { opts.onStateChange(getState()); } }
-    function stop() { if (timerId !== null) { clearInterval(timerId); timerId = null; } isPlaying = false; notify(); }
-
-    function startAt(songIndex, seekSeconds) {
-      try {
-        if (!engine) { engine = createEngine(opts.audioCtx, opts.destination, volume); }
-        if (engine.audioCtx.state === 'suspended') { engine.audioCtx.resume(); }
-      } catch (error) {
-        if (typeof opts.onError === 'function') { opts.onError(error); }
-        return;
-      }
-      if (timerId !== null) { clearInterval(timerId); timerId = null; }
-      activeSongIndex = ((songIndex % SONGS.length) + SONGS.length) % SONGS.length;
-      const song = SONGS[activeSongIndex];
-      engine.reverbSend.gain.setValueAtTime(song.reverbSend || 0.14, engine.audioCtx.currentTime);
-      const stepDur = 60 / song.bpm / 4;
-      const clampedSeek = Math.max(0, Math.min(song.loopDurationSeconds - 0.05, seekSeconds || 0));
-      nextStepIndex = Math.round(clampedSeek / stepDur);
-      elapsedOffset = nextStepIndex * stepDur;
-      startedAt = engine.audioCtx.currentTime + 0.04;
-      nextStepTime = startedAt;
-      isPlaying = true;
-      timerId = setInterval(function () {
-        if (!isPlaying || !engine) { return; }
-        const horizon = engine.audioCtx.currentTime + LOOKAHEAD_SECONDS;
-        while (nextStepTime < horizon) {
-          scheduleStep(engine, song, nextStepIndex, nextStepTime, stepDur);
-          nextStepIndex++;
-          nextStepTime += stepDur;
-        }
-        notify();
-      }, SCHEDULER_MS);
-      notify();
-    }
-
-    return {
-      play: function (songIndexOrId) { startAt(songIndexOrId !== undefined ? resolveSongIndex(songIndexOrId) : activeSongIndex, 0); },
-      next: function () { startAt(activeSongIndex + 1, 0); },
-      stop: stop,
-      seek: function (seconds) { if (isPlaying) { startAt(activeSongIndex, seconds); } },
-      setVolume: function (nextVol) {
-        volume = clampValue(nextVol, 0, 1);
-        if (engine) { engine.masterGain.gain.setTargetAtTime(volume, engine.audioCtx.currentTime, 0.02); }
-      },
-      getState: getState,
-    };
-  }
-
-  const publicApi = {
-    DEFAULT_CLIP_SECONDS: DEFAULT_CLIP_SECONDS, SONGS: SONGS,
-    getSongById: getSongById, pickRandomSong: pickRandomSong, createPlayer: createPlayer,
-  };
-  if (typeof module !== 'undefined' && module.exports) { module.exports = publicApi; }
-  rootScope.ProceduralMusic = publicApi;
-}(typeof window !== 'undefined' ? window : globalThis));
-</script>
+<script src="music-lab/audio-engine.js"></script>
+<script src="songs/kingston-crossroads.js"></script>
+<script src="songs/velvet-groove.js"></script>
+<script src="songs/pixel-hero.js"></script>
+<script src="songs/mirrorball-pulse.js"></script>
+<script src="songs/highway-anthems.js"></script>
+<script src="songs/westside-808.js"></script>
+<script src="songs/high-voltage-riff.js"></script>
+<script src="songs/sol-de-verano.js"></script>
+<script src="songs/festival-drop.js"></script>
+<script src="songs/suburban-static.js"></script>
+<script src="songs/gravel-road-two-step.js"></script>
+<script src="songs/southside-shuffle.js"></script>
+<script src="songs/still-cold-outside.js"></script>
+<script src="songs/red-earth-signal.js"></script>
 <script>
 'use strict';
 
@@ -2143,6 +917,7 @@ const game = {
   camSatellite: false,
   demo: false,
   camEye: null,
+  camCut: false,
   // null, or the WASTED sequence in progress: { remaining, fine }.
   arrest: null,
 };
@@ -2844,7 +1619,7 @@ function buildIslandMesh() {
 }
 
 const RADIO_VOLUME = 0.6;
-const POLICE_RADIO_SONG_ID = 'zion-crossroads';
+const POLICE_RADIO_SONG_ID = 'kingston-crossroads';
 const DEMO_RADIO_SONG_ID = 'westside-808';
 
 const FAMILY_GEARBOX = {
@@ -2859,6 +1634,16 @@ const SLICK_GEARBOX = {
 };
 const ENGINE_SHIFT_DIP_SECONDS = 0.11;
 const PARAM_RAMP_SECONDS = 0.045;
+const ENGINE_SOURCE_HEIGHT = 1.15;
+const ENGINE_REF_DISTANCE = Math.hypot(10.4, 4.1);
+const ENGINE_ROLLOFF = 0.35;
+const ENGINE_MAX_CLOSE_GAIN = 1.35;
+const ENGINE_MIN_FILTER_SCALE = 0.35;
+const ENGINE_MAX_FILTER_SCALE = 1.15;
+const SPEED_OF_SOUND = 343;
+const ENGINE_DOPPLER_MIN = 0.75;
+const ENGINE_DOPPLER_MAX = 1.35;
+const ENGINE_DOPPLER_MAX_DT = 0.1;
 
 function selectEngineGear(speedShare, reversing, currentGear, gearbox) {
   if (reversing) return 0;
@@ -2876,6 +1661,28 @@ function engineRpmForGear(speedShare, gear, gearbox) {
   return clamp(speedShare * gearbox.ratios[gear], 0, 1);
 }
 
+function engineDistanceGain(cameraDistance) {
+  const denominator = ENGINE_REF_DISTANCE + ENGINE_ROLLOFF * (cameraDistance - ENGINE_REF_DISTANCE);
+  return Math.min(ENGINE_MAX_CLOSE_GAIN, ENGINE_REF_DISTANCE / denominator);
+}
+
+function engineFilterScale(distanceGain) {
+  return clamp(
+    ENGINE_MIN_FILTER_SCALE + (1 - ENGINE_MIN_FILTER_SCALE) * distanceGain,
+    ENGINE_MIN_FILTER_SCALE,
+    ENGINE_MAX_FILTER_SCALE
+  );
+}
+
+function engineDopplerFactor(previousDistance, cameraDistance, elapsedSeconds) {
+  if (previousDistance === null || elapsedSeconds <= 0 || elapsedSeconds > ENGINE_DOPPLER_MAX_DT) {
+    return 1;
+  }
+  const radialSpeed = (cameraDistance - previousDistance) / elapsedSeconds;
+  if (SPEED_OF_SOUND + radialSpeed <= 0) return ENGINE_DOPPLER_MAX;
+  return clamp(SPEED_OF_SOUND / (SPEED_OF_SOUND + radialSpeed), ENGINE_DOPPLER_MIN, ENGINE_DOPPLER_MAX);
+}
+
 const sound = {
   ctx: null,
   master: null,
@@ -2888,10 +1695,13 @@ const sound = {
   nextCrashAt: 0,
   radio: null,
   radioCar: null,
+  wasDemo: false,
   musicPlayer: null,
   lastRadioId: null,
   gear: 0,
   shiftDipUntil: 0,
+  lastEngineDistance: null,
+  lastEngineTime: 0,
 
   activate() {
     try {
@@ -2931,12 +1741,13 @@ const sound = {
         this.ctx = ctx;
         this.master = master;
         this.musicBus = musicBus;
-        this.musicPlayer = window.ProceduralMusic.createPlayer({
+        this.musicPlayer = window.AudioEngine.createPlayer({
           audioCtx: ctx,
           destination: musicBus,
           volume: 1.0,
           onStateChange: null,
           onError: null,
+          onSongEnd: () => { this.advanceRadioSong(); },
         });
         this.noise = noise;
         this.engine = makeLoop('sawtooth', 48, 210);
@@ -2958,18 +1769,42 @@ const sound = {
 
   nextSong() {
     const runningCar = game.car && game.car.kind !== 'wreck' ? game.car : null;
-    if (!runningCar || !window.ProceduralMusic) return;
+    if (!runningCar || !window.AudioEngine) return;
     if (!this.muted) this.activate();
-    const songs = window.ProceduralMusic.SONGS;
+    const excludeId = this.radio ? this.radio.id : this.lastRadioId;
+    const nextEntry = window.AudioEngine.pickRandomSong(excludeId);
+    if (!nextEntry) return;
+    this.radioCar = runningCar;
+    this.wasDemo = game.demo;
+    this.radio = nextEntry;
+    this.lastRadioId = nextEntry.id;
+    if (this.musicPlayer && !this.muted && !game.paused && !game.arrest) {
+      this.musicPlayer.play(nextEntry.id, null);
+    }
+    if (!game.demo) {
+      game.note = 'Radio: ' + nextEntry.title;
+      game.noteUntil = game.time + 2.2;
+    }
+  },
+
+  advanceRadioSong() {
+    const runningCar = game.car && game.car.kind !== 'wreck' ? game.car : null;
+    if (!runningCar || !window.AudioEngine || !this.musicPlayer) return;
+    const songs = window.AudioEngine.SONGS;
     const currentIndex = this.radio ? songs.findIndex(entry => entry.id === this.radio.id) : -1;
     const nextEntry = songs[(currentIndex + 1) % songs.length];
     this.radio = nextEntry;
     this.lastRadioId = nextEntry.id;
-    if (this.musicPlayer && !this.muted && !game.paused && !game.demo && !game.arrest) {
+    const active = !this.muted && !game.paused && !document.hidden && document.hasFocus();
+    if (active) {
       this.musicPlayer.play(nextEntry.id, null);
+    } else {
+      this.musicPlayer.stop();
     }
-    game.note = 'Radio: ' + nextEntry.title;
-    game.noteUntil = game.time + 2.2;
+    if (!game.demo) {
+      game.note = 'Radio: ' + nextEntry.title;
+      game.noteUntil = game.time + 2.2;
+    }
   },
 
   isRunning() {
@@ -3114,19 +1949,26 @@ const sound = {
     // A wrecked car's radio and engine are dead.
     const runningCar = game.car && game.car.kind !== 'wreck' ? game.car : null;
     if (runningCar !== this.radioCar) {
+      const keepDemoRadio = game.demo && this.wasDemo && Boolean(this.radio);
       this.radioCar = runningCar;
+      this.wasDemo = game.demo;
       this.radio = !runningCar ? null
-        : game.demo ? window.ProceduralMusic.getSongById(DEMO_RADIO_SONG_ID)
-        : runningCar.police ? window.ProceduralMusic.getSongById(POLICE_RADIO_SONG_ID)
-        : window.ProceduralMusic.pickRandomSong(this.lastRadioId);
+        : keepDemoRadio ? this.radio
+        : game.demo ? window.AudioEngine.getSongById(DEMO_RADIO_SONG_ID)
+        : runningCar.police ? window.AudioEngine.getSongById(POLICE_RADIO_SONG_ID)
+        : window.AudioEngine.pickRandomSong(this.lastRadioId);
       if (this.radio) {
         this.lastRadioId = this.radio.id;
       }
       this.gear = 0;
       this.shiftDipUntil = 0;
+      this.lastEngineDistance = null;
       if (this.musicPlayer) {
+        const playerState = this.musicPlayer.getState();
         if (active && this.radio) {
-          this.musicPlayer.play(this.radio.id, null);
+          if (!keepDemoRadio || !playerState.playing || playerState.songId !== this.radio.id) {
+            this.musicPlayer.play(this.radio.id, null);
+          }
         } else {
           this.musicPlayer.stop();
         }
@@ -3159,9 +2001,33 @@ const sound = {
     this.gear = nextGear;
     const rpm = runningCar && mode !== 'N' ? engineRpmForGear(speedShare, this.gear, gearbox) : 0;
     const shifting = t < this.shiftDipUntil;
-    ramp(this.engine.osc.frequency, 43 + rpm * 135 + (throttle && !shifting ? 12 : 0));
-    ramp(this.engine.filter.frequency, 180 + rpm * 950 + (throttle && !shifting ? 140 : 0));
-    ramp(this.engine.gain.gain, active && runningCar ? (0.11 + rpm * 0.10) * (shifting ? 0.62 : 1) : 0);
+    const camCut = game.camCut;
+    game.camCut = false;
+    let distanceGain = 1;
+    let filterScale = 1;
+    let dopplerFactor = 1;
+    if (runningCar && game.camEye) {
+      const carY = groundHeightAt(runningCar.x, runningCar.z) + ENGINE_SOURCE_HEIGHT;
+      const cameraDistance = Math.hypot(
+        game.camEye[0] - runningCar.x,
+        game.camEye[1] - carY,
+        game.camEye[2] - runningCar.z
+      );
+      distanceGain = engineDistanceGain(cameraDistance);
+      filterScale = engineFilterScale(distanceGain);
+      const previousDistance = camCut ? null : this.lastEngineDistance;
+      dopplerFactor = engineDopplerFactor(previousDistance, cameraDistance, t - this.lastEngineTime);
+      this.lastEngineDistance = cameraDistance;
+      this.lastEngineTime = t;
+    } else {
+      this.lastEngineDistance = null;
+    }
+    const baseFreq = 43 + rpm * 135 + (throttle && !shifting ? 12 : 0);
+    const baseFilter = 180 + rpm * 950 + (throttle && !shifting ? 140 : 0);
+    const baseGain = active && runningCar ? (0.11 + rpm * 0.10) * (shifting ? 0.62 : 1) : 0;
+    ramp(this.engine.osc.frequency, baseFreq * dopplerFactor);
+    ramp(this.engine.filter.frequency, baseFilter * filterScale);
+    ramp(this.engine.gain.gain, baseGain * distanceGain);
 
     const actor = getActor();
     let nearestCop = game.car && game.car.police ? 0 : Infinity;
@@ -3183,8 +2049,8 @@ const ARREST_SECONDS = 2.4;
 const ARREST_MAX_FINE = 100;
 const WRECK_COLOR_FACTOR = 0.35;
 const CHEAT_WORD = 'sta';
-const CHEAT_MUTE_TOGGLE_COUNT = 4;
-const CHEAT_MUTE_WINDOW_MS = 2000;
+const CHEAT_TAP_COUNT = 4;
+const CHEAT_TAP_WINDOW_MS = 2000;
 const CHEAT_NOTE_SECONDS = 3;
 
 function addHeat() {
@@ -3342,16 +2208,19 @@ function trackCheatKey(event) {
   }
 }
 
-// Toggling mute CHEAT_MUTE_TOGGLE_COUNT times within CHEAT_MUTE_WINDOW_MS
-// turns the cheat on, for touch screens that have no keyboard.
-const muteToggleTimes = [];
 function toggleMute() {
   sound.toggleMute();
+}
+
+// Tapping #info CHEAT_TAP_COUNT times within CHEAT_TAP_WINDOW_MS
+// turns the cheat on, for touch screens that have no keyboard.
+const cheatTapTimes = [];
+function recordCheatTap() {
   const now = performance.now();
-  muteToggleTimes.push(now);
-  while (muteToggleTimes.length > CHEAT_MUTE_TOGGLE_COUNT) muteToggleTimes.shift();
-  if (muteToggleTimes.length === CHEAT_MUTE_TOGGLE_COUNT && now - muteToggleTimes[0] <= CHEAT_MUTE_WINDOW_MS) {
-    muteToggleTimes.length = 0;
+  cheatTapTimes.push(now);
+  while (cheatTapTimes.length > CHEAT_TAP_COUNT) cheatTapTimes.shift();
+  if (cheatTapTimes.length === CHEAT_TAP_COUNT && now - cheatTapTimes[0] <= CHEAT_TAP_WINDOW_MS) {
+    cheatTapTimes.length = 0;
     if (!cheats.noCrash) setCheat(true);
   }
 }
@@ -3369,8 +2238,7 @@ function toggleMute() {
 // seed, the route is fixed, and traffic stands still off the route, because
 // random routes through moving traffic crashed into cars and got stuck.
 
-const DEMO_PROMPT = 'Demo · Drag to look · M for music';
-const DEMO_TOUCH_PROMPT = 'Demo · Drag to look';
+const DEMO_PROMPT = 'Drag to look';
 const DEMO_SATELLITE_FROM = 5.5;
 const DEMO_ROADSIDE_FROM = 8;
 // A run that somehow never passes the roadside camera still restarts.
@@ -5668,8 +4536,10 @@ function renderFrame(dt) {
   const desiredX = actor.x - sin * camDist * pull;
   const desiredY = Math.max(WATER_Y + CAMERA_MIN_WATER_CLEARANCE, focusY + camLift * pull);
   const desiredZ = actor.z - cos * camDist * pull;
-  if (!game.camEye || pull < 1 || roadside) {
+  const snappedFromCut = !game.camEye;
+  if (snappedFromCut || pull < 1 || roadside) {
     game.camEye = [desiredX, desiredY, desiredZ];
+    if (snappedFromCut) game.camCut = true;
   } else {
     const blend = Math.min(1, dt * (game.car ? 13 : 16));
     game.camEye[0] = lerp(game.camEye[0], desiredX, blend);
@@ -5892,6 +4762,8 @@ function initHud() {
     soundState: $('sound-state'),
     demoBar: $('demo-bar'),
     demoPrompt: $('demo-prompt'),
+    help: $('help'),
+    btnHelp: $('btn-help'),
     btnSkip: $('btn-skip'),
     btnTough: $('btn-tough'),
     btnCam: $('btn-cam'),
@@ -5966,7 +4838,6 @@ function updateJoystick() {
 }
 
 function updateTouchHud(nearbyCar) {
-  const soundLabel = game.demo && !sound.isRunning() && !sound.muted ? 'Sound' : sound.muted ? 'Unmute' : 'Mute';
   const controlsHidden = game.demo || game.paused || Boolean(game.arrest);
   const inCar = Boolean(game.car);
   const wrecked = Boolean(game.car && game.car.kind === 'wreck');
@@ -5976,7 +4847,6 @@ function updateTouchHud(nearbyCar) {
 
   setText(els.btnCam, game.camSatellite ? 'Chase' : 'Satellite');
   setHidden(els.btnCam, game.demo);
-  setText(els.btnSound, soundLabel);
   setText(els.btnPause, game.paused ? 'Resume' : 'Pause');
   setHidden(els.btnPause, game.demo);
   setHidden(els.btnRestart, game.demo);
@@ -6017,9 +4887,16 @@ function updateHud() {
   setText(els.msg, prompt);
 
   setHidden(els.demoBar, !game.demo || game.paused);
-  setText(els.demoPrompt, input.touch.enabled ? DEMO_TOUCH_PROMPT : DEMO_PROMPT);
+  setText(els.demoPrompt, DEMO_PROMPT);
+  const soundLabel = game.demo && !sound.isRunning() && !sound.muted ? 'Sound' : sound.muted ? 'Unmute' : 'Mute';
+  setText(els.btnSound, soundLabel);
   const inRunningCar = Boolean(game.car && game.car.kind !== 'wreck');
-  setHidden(els.btnSkip, game.demo || game.paused || Boolean(game.arrest) || !inRunningCar);
+  const skipVisible = !game.paused && !game.arrest && inRunningCar && (!game.demo || sound.isReady());
+  setHidden(els.btnSkip, !skipVisible);
+  const showHelp = !game.demo && !input.touch.enabled && (helpOpen || game.paused);
+  setHidden(els.help, !showHelp);
+  setHidden(els.btnHelp, game.demo || input.touch.enabled);
+  els.btnHelp.setAttribute('aria-expanded', String(showHelp));
   setHidden(els.btnTough, !cheats.noCrash);
 
   updateJoystick();
@@ -6029,7 +4906,7 @@ function updateHud() {
 const TRACKED_KEYS = new Set([
   'w', 'a', 's', 'd',
   'arrowup', 'arrowdown', 'arrowleft', 'arrowright',
-  ' ', 'shift', 'e', 'escape', 'r', 'c', 'm', 'n',
+  ' ', 'shift', 'e', 'escape', 'r', 'c', 'm', 'n', 'h',
 ]);
 const STEER_KEYS = new Set(['a', 'd', 'arrowleft', 'arrowright']);
 const THROTTLE_KEYS = new Set(['w', 's', 'arrowup', 'arrowdown']);
@@ -6048,6 +4925,7 @@ const MOUSE_RIGHT_BUTTON = 2;
 const MOUSE_MIDDLE_BUTTONS_BIT = 4;
 
 let inputCanvasEl = null;
+let helpOpen = false;
 
 function toggleSatellite() {
   game.camSatellite = !game.camSatellite;
@@ -6059,20 +4937,26 @@ function togglePause() {
   clearAllInput();
 }
 
-// Any key other than M ends the demo. The key is swallowed, so it does
+// Any key other than M or N ends the demo. The key is swallowed, so it does
 // not also act in the new game, for example R restarting it again.
-// M turns sound on and keeps the demo running, because browsers allow sound
-// only after a key press or click, and Play or another key ends the demo.
-// Pressed again, M toggles mute as in the game.
+// M starts sound on the first press and toggles mute on later presses, as in
+// live play; N picks a random song without ending the demo.
 function onDemoKey(e) {
   e.preventDefault();
-  if (e.key.toLowerCase() !== 'm') {
+  const key = e.key.toLowerCase();
+  if (key !== 'm' && key !== 'n') {
     exitDemo();
     return;
   }
   if (e.repeat) return;
-  if (sound.isRunning() || sound.muted) toggleMute();
-  else sound.activate();
+  if (key === 'n') {
+    sound.nextSong();
+  } else if (sound.isRunning() || sound.muted) {
+    toggleMute();
+  } else {
+    sound.activate();
+    sound.update();
+  }
 }
 
 function onGameKey(e) {
@@ -6082,10 +4966,14 @@ function onGameKey(e) {
 
   if (!e.repeat && !sound.muted && k !== 'm') sound.activate();
   if (k === 'escape' && !e.repeat) {
-    togglePause();
+    if (!game.paused && helpOpen) helpOpen = false;
+    else togglePause();
   } else if (k === 'm' && !e.repeat) {
     toggleMute();
+  } else if (k === 'h' && !e.repeat) {
+    helpOpen = !helpOpen;
   } else if (k === 'r' && !e.repeat) {
+    helpOpen = false;
     returnToDemo();
     return;
   }
@@ -6279,7 +5167,9 @@ function installInput(canvasEl) {
     if (!sound.muted) sound.activate();
   });
   // Mobile Safari sometimes requires a touchend or click gesture to resume Web Audio.
-  window.addEventListener('touchend', () => {
+  // Skip #btn-sound so its click handler runs first without double-triggering.
+  window.addEventListener('touchend', event => {
+    if (event.target && event.target.closest && event.target.closest('#btn-sound')) return;
     if (!sound.muted && !sound.isRunning()) sound.activate();
   }, { passive: true });
   window.addEventListener('pointermove', onPointerMove);
@@ -6287,7 +5177,7 @@ function installInput(canvasEl) {
   window.addEventListener('pointercancel', event => releasePointer(event.pointerId));
 
   const touchSteer = $('touch-steer');
-  for (const el of [inputCanvasEl, $('demo-bar'), $('btn-skip'), $('btn-tough'), $('touch-bar'), touchSteer, $('touch-right')]) {
+  for (const el of [inputCanvasEl, $('demo-bar'), $('btn-sound'), $('btn-skip'), $('btn-help'), $('btn-tough'), $('touch-bar'), touchSteer, $('touch-right')]) {
     el.addEventListener('contextmenu', event => event.preventDefault());
   }
   inputCanvasEl.addEventListener('auxclick', e => { if (e.button === 1) e.preventDefault(); });
@@ -6312,6 +5202,15 @@ function installInput(canvasEl) {
     el.addEventListener('lostpointercapture', event => releasePointer(event.pointerId));
   }
 
+  const infoPanel = $('info');
+  infoPanel.addEventListener('pointerdown', event => {
+    if (event.pointerType === 'touch') enableTouchUi();
+    event.stopPropagation();
+  });
+  infoPanel.addEventListener('click', () => {
+    if (!game.demo) recordCheatTap();
+  });
+
   const btnPlay = $('btn-play');
   btnPlay.addEventListener('pointerdown', event => {
     if (event.pointerType === 'touch') enableTouchUi();
@@ -6321,13 +5220,9 @@ function installInput(canvasEl) {
     if (game.demo) exitDemo();
   });
 
-  const musicLabLink = $('music-lab-link');
-  musicLabLink.addEventListener('pointerdown', event => {
-    event.stopPropagation();
-  });
-
   const tapButtons = {
-    'btn-skip': () => { if (!game.paused && !game.demo) sound.nextSong(); },
+    'btn-skip': () => { if (!game.paused && !game.arrest) sound.nextSong(); },
+    'btn-help': () => { if (!game.demo) helpOpen = !helpOpen; },
     'btn-tough': () => turnCheatOff(),
     'btn-interact': () => { if (!game.paused && !game.demo) game.interactQueued = true; },
     'btn-cam': () => { if (!game.demo) toggleSatellite(); },

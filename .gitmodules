@@ -1,0 +1,4 @@
+[submodule "music-lab"]
+	path = music-lab
+	url = https://github.com/andyrosa/procedural-music-lab.git
+	branch = main

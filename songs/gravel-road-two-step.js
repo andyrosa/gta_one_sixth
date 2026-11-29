@@ -1,0 +1,155 @@
+(function (rootScope) {
+  'use strict';
+
+  rootScope.AudioEngine.registerSong({
+    id: 'gravel-road-two-step',
+    title: 'Gravel Road Two-Step',
+    style: 'Classic Country / Honky-Tonk',
+    keyLabel: 'G major',
+    synthesisSummary: 'Warm acoustic body-filtered Karplus-Strong country mix: upright bass, dreadnought guitar, mellowed banjo roll, pedal steel, warm twang lead, brushed snare',
+    metrics: { engineHash: '22863c06', songHash: '106dbbb3', integratedLufs: -11.3, maxMomentaryLufs: -7.6, spectrum: [63, 61, 59, 64, 70, 86, 91, 96, 100, 91, 83, 91, 87, 92, 87, 81, 77, 67, 65, 60, 58, 53, 52, 41, 31, 26, 24, 23, 24, 23, 23] },
+    reverbSend: 0.22,
+    delaySend: 0.16,
+    instruments: {
+      walkBass: {
+        source: { type: 'karplus', brightness: 0.16 },
+        chain: [
+          { type: 'filter', filterType: 'peaking', freq: 105, qFactor: 1.0, gainDb: 3.0 },
+          { type: 'filter', filterType: 'lowpass', freq: 520, qFactor: 0.75 },
+        ],
+        env: { attack: 0.004, holdRatio: 0.7, sustainRatio: 0.85, release: 0.12 },
+        bus: 'dry',
+      },
+      guitar: {
+        source: { type: 'karplus', brightness: 0.58 },
+        chain: [
+          { type: 'filter', filterType: 'peaking', freq: 220, qFactor: 1.0, gainDb: 3.0 },
+          { type: 'filter', filterType: 'lowpass', freq: 3400, qFactor: 0.75 },
+        ],
+        env: { attack: 0.004, holdRatio: 0.7, sustainRatio: 0.85, release: 0.12 },
+        bus: 'wet',
+        pan: -0.28,
+      },
+      banjo: {
+        source: { type: 'karplus', brightness: 0.82 },
+        chain: [
+          { type: 'filter', filterType: 'peaking', freq: 520, qFactor: 1.1, gainDb: 2.5 },
+          { type: 'filter', filterType: 'lowpass', freq: 4200, qFactor: 0.8 },
+        ],
+        env: { attack: 0.004, holdRatio: 0.7, sustainRatio: 0.85, release: 0.12 },
+        bus: 'wet',
+        pan: 0.38,
+      },
+      steel: {
+        source: { type: 'osc', wave: 'triangle', bodyWave: 'sawtooth', bodyMix: 0.26, bodyRatio: 1.0 },
+        chain: [{ type: 'filter', filterType: 'lowpass', freq: 2400, qFactor: 1.4 }],
+        vib: { rate: 5.2, startDepth: 3.2, depthRatio: 0.008, ramp: 0.08 },
+        env: { attack: 0.11, holdRatio: 0.75, sustainRatio: 0.9, release: 0.08 },
+        bus: 'delay',
+        pan: -0.32,
+      },
+      twang: {
+        source: { type: 'karplus', brightness: 0.86 },
+        chain: [
+          { type: 'filter', filterType: 'peaking', freq: 280, qFactor: 1.0, gainDb: 2.5 },
+          { type: 'filter', filterType: 'lowpass', freq: 3600, qFactor: 0.8 },
+        ],
+        env: { attack: 0.004, holdRatio: 0.7, sustainRatio: 0.85, release: 0.12 },
+        bus: 'delay',
+        pan: 0.22,
+      },
+      twangSub: {
+        source: { type: 'karplus', brightness: 0.72 },
+        chain: [
+          { type: 'filter', filterType: 'peaking', freq: 280, qFactor: 1.0, gainDb: 2.5 },
+          { type: 'filter', filterType: 'lowpass', freq: 3600, qFactor: 0.8 },
+        ],
+        env: { attack: 0.004, holdRatio: 0.7, sustainRatio: 0.85, release: 0.12 },
+        bus: 'wet',
+        pan: -0.18,
+      },
+      kick: {
+        source: { type: 'osc', wave: 'sine', startHz: 138, endHz: 46, pitchDecay: 0.065 },
+        layer: { type: 'noise', filter: { filterType: 'bandpass', freq: 2800, qFactor: 1.4 }, gain: 0.35, decay: 0.022 },
+        env: { attack: 0.002, holdRatio: 0, release: 0.01 },
+        defaultDurSec: 0.2,
+        bus: 'dry',
+      },
+      snare: {
+        source: { type: 'noise', gain: 0.85 },
+        layer: { type: 'tone', wave: 'triangle', startHz: 185, endHz: 107, gain: 0.55, decay: 0.07, bypassChain: true },
+        chain: [{ type: 'filter', filterType: 'highpass', freq: 1600 }],
+        env: { attack: 0.002, holdRatio: 0, release: 0.01 },
+        defaultDurSec: 0.17,
+        bus: 'wet',
+      },
+      rim: {
+        source: { type: 'osc', wave: 'triangle' },
+        chain: [{ type: 'filter', filterType: 'lowpass', freq: 2600, freqEnd: 1170 }],
+        env: { attack: 0.012, holdRatio: 0.72, sustainRatio: 0.85, release: 0.04 },
+        defaultDurSec: 0.04,
+        bus: 'delay',
+        pan: -0.2,
+      },
+      brush: {
+        source: { type: 'noise' },
+        chain: [{ type: 'filter', filterType: 'bandpass', freq: 3600, qFactor: 1.1 }],
+        env: { attack: 0.002, holdRatio: 0, release: 0.01 },
+        defaultDurSec: 0.045,
+        bus: 'wet',
+        pan: 0.14,
+      },
+      tom: {
+        source: { type: 'osc', wave: 'sine', startHz: 175, endHz: 85, pitchDecay: 0.08 },
+        env: { attack: 0.003, holdRatio: 0, release: 0.01 },
+        defaultDurSec: 0.18,
+        bus: 'wet',
+        pan: 0.25,
+      },
+    },
+    score: {
+      bpm: 112,
+      swing: 0.09,
+      jitterSeconds: 0,
+      patterns: {
+        bassMain: { inst: 'walkBass', vel: 0.36, notes: 'G2:3.6+8 D2:3.2+4 G2:1.8+2 B2:1.8+2 | C3:3.6+8 G2:3.2+4 B2:1.8+2 A2:1.8+2 | G2:3.6+8 B2:3.2+4 C3:1.8+2 C#3:1.8+2 | D3:3.6+8 A2:3.2+4 D2:1.8+2 F#2:1.8+2' },
+        bassBridgeSparse: { inst: 'walkBass', vel: 0.36, notes: 'E2:3.6+8 B2:3.2+8 | C3:3.6+8 G2:3.2+8 | G2:3.6+8 D2:3.2+8 | D3:3.6+8 A2:3.2+8' },
+        bassBridgeFull: { inst: 'walkBass', vel: 0.36, notes: 'E2:3.6+8 B2:3.2+4 A2:1.8+2 B2:1.8+2 | C3:3.6+8 G2:3.2+4 B2:1.8+2 A2:1.8+2 | G2:3.6+8 D2:3.2+4 B2:1.8+2 C#3:1.8+2 | D3:3.6+8 A2:3.2+4 D2:1.8+2 F#2:1.8+2' },
+        strumFull: { inst: 'guitar', strum: 0.011, notes: '[G3,B3,D4,G4,B4]:2.1+4@0.081 [G3,B3,D4,G4,B4]:2.1+2@0.116 [B4,G4,D4,B3,G3]:2.1+2@0.064 [G3,B3,D4,G4,B4]:2.1+2@0.075 [B4,G4,D4,B3,G3]:2.1+2@0.058 [G3,B3,D4,G4,B4]:2.1+2@0.116 [B4,G4,D4,B3,G3]:2.1+2@0.07 | [C3,G3,C4,E4,G4]:2.1+4@0.081 [C3,G3,C4,E4,G4]:2.1+2@0.116 [G4,E4,C4,G3,C3]:2.1+2@0.064 [C3,G3,C4,E4,G4]:2.1+2@0.075 [G4,E4,C4,G3,C3]:2.1+2@0.058 [C3,G3,C4,E4,G4]:2.1+2@0.116 [G4,E4,C4,G3,C3]:2.1+2@0.07 | [G3,B3,D4,G4,B4]:2.1+4@0.081 [G3,B3,D4,G4,B4]:2.1+2@0.116 [B4,G4,D4,B3,G3]:2.1+2@0.064 [G3,B3,D4,G4,B4]:2.1+2@0.075 [B4,G4,D4,B3,G3]:2.1+2@0.058 [G3,B3,D4,G4,B4]:2.1+2@0.116 [B4,G4,D4,B3,G3]:2.1+2@0.07 | [D3,A3,D4,F#4,A4]:2.1+4@0.081 [D3,A3,D4,F#4,A4]:2.1+2@0.116 [A4,F#4,D4,A3,D3]:2.1+2@0.064 [D3,A3,D4,F#4,A4]:2.1+2@0.075 [A4,F#4,D4,A3,D3]:2.1+2@0.058 [D3,A3,D4,F#4,A4]:2.1+2@0.116 [A4,F#4,D4,A3,D3]:2.1+2@0.07' },
+        strumVerseA: { inst: 'guitar', strum: 0.011, notes: '[G3,B3,D4,G4,B4]:2.1+4@0.081 [G3,B3,D4,G4,B4]:2.1+4@0.116 [G3,B3,D4,G4,B4]:2.1+4@0.075 [G3,B3,D4,G4,B4]:2.1+2@0.116 [B4,G4,D4,B3,G3]:2.1+2@0.07 | [C3,G3,C4,E4,G4]:2.1+4@0.081 [C3,G3,C4,E4,G4]:2.1+4@0.116 [C3,G3,C4,E4,G4]:2.1+4@0.075 [C3,G3,C4,E4,G4]:2.1+2@0.116 [G4,E4,C4,G3,C3]:2.1+2@0.07 | [G3,B3,D4,G4,B4]:2.1+4@0.081 [G3,B3,D4,G4,B4]:2.1+4@0.116 [G3,B3,D4,G4,B4]:2.1+4@0.075 [G3,B3,D4,G4,B4]:2.1+2@0.116 [B4,G4,D4,B3,G3]:2.1+2@0.07 | [D3,A3,D4,F#4,A4]:2.1+4@0.081 [D3,A3,D4,F#4,A4]:2.1+4@0.116 [D3,A3,D4,F#4,A4]:2.1+4@0.075 [D3,A3,D4,F#4,A4]:2.1+2@0.116 [A4,F#4,D4,A3,D3]:2.1+2@0.07' },
+        strumBridgeSparse: { inst: 'guitar', strum: 0.011, notes: '[E3,B3,D4,G4,B4]:2.1+4@0.081 [E3,B3,D4,G4,B4]:2.1+4@0.116 [E3,B3,D4,G4,B4]:2.1+4@0.075 [E3,B3,D4,G4,B4]:2.1+4@0.116 | [C3,G3,C4,E4,G4]:2.1+4@0.081 [C3,G3,C4,E4,G4]:2.1+4@0.116 [C3,G3,C4,E4,G4]:2.1+4@0.075 [C3,G3,C4,E4,G4]:2.1+4@0.116 | [G3,B3,D4,G4,B4]:2.1+4@0.081 [G3,B3,D4,G4,B4]:2.1+4@0.116 [G3,B3,D4,G4,B4]:2.1+4@0.075 [G3,B3,D4,G4,B4]:2.1+4@0.116 | [D3,A3,C4,F#4,A4]:2.1+4@0.081 [D3,A3,C4,F#4,A4]:2.1+4@0.116 [D3,A3,C4,F#4,A4]:2.1+4@0.075 [D3,A3,C4,F#4,A4]:2.1+4@0.116' },
+        strumBridgeFull: { inst: 'guitar', strum: 0.011, notes: '[E3,B3,D4,G4,B4]:2.1+4@0.081 [E3,B3,D4,G4,B4]:2.1+2@0.116 [B4,G4,D4,B3,E3]:2.1+2@0.064 [E3,B3,D4,G4,B4]:2.1+2@0.075 [B4,G4,D4,B3,E3]:2.1+2@0.058 [E3,B3,D4,G4,B4]:2.1+2@0.116 [B4,G4,D4,B3,E3]:2.1+2@0.07 | [C3,G3,C4,E4,G4]:2.1+4@0.081 [C3,G3,C4,E4,G4]:2.1+2@0.116 [G4,E4,C4,G3,C3]:2.1+2@0.064 [C3,G3,C4,E4,G4]:2.1+2@0.075 [G4,E4,C4,G3,C3]:2.1+2@0.058 [C3,G3,C4,E4,G4]:2.1+2@0.116 [G4,E4,C4,G3,C3]:2.1+2@0.07 | [G3,B3,D4,G4,B4]:2.1+4@0.081 [G3,B3,D4,G4,B4]:2.1+2@0.116 [B4,G4,D4,B3,G3]:2.1+2@0.064 [G3,B3,D4,G4,B4]:2.1+2@0.075 [B4,G4,D4,B3,G3]:2.1+2@0.058 [G3,B3,D4,G4,B4]:2.1+2@0.116 [B4,G4,D4,B3,G3]:2.1+2@0.07 | [D3,A3,C4,F#4,A4]:2.1+4@0.081 [D3,A3,C4,F#4,A4]:2.1+2@0.116 [A4,F#4,C4,A3,D3]:2.1+2@0.064 [D3,A3,C4,F#4,A4]:2.1+2@0.075 [A4,F#4,C4,A3,D3]:2.1+2@0.058 [D3,A3,C4,F#4,A4]:2.1+2@0.116 [A4,F#4,C4,A3,D3]:2.1+2@0.07' },
+        banjoChorus: { inst: 'banjo', vel: 0.085, notes: 'G4:1.4+1 D5:1.4+1 B5:1.4+1 G5:1.4+1 D5:1.4+1 B5:1.4+1 B4:1.4+1 D5:1.4+1 G4:1.4+1 D5:1.4+1 B5:1.4+1 G5:1.4+1 D5:1.4+1 B5:1.4+1 B4:1.4+1 D5:1.4+1 | C4:1.4+1 C5:1.4+1 G5:1.4+1 E5:1.4+1 C5:1.4+1 G5:1.4+1 G4:1.4+1 C5:1.4+1 C4:1.4+1 C5:1.4+1 G5:1.4+1 E5:1.4+1 C5:1.4+1 G5:1.4+1 G4:1.4+1 C5:1.4+1 | G4:1.4+1 D5:1.4+1 B5:1.4+1 G5:1.4+1 D5:1.4+1 B5:1.4+1 B4:1.4+1 D5:1.4+1 G4:1.4+1 D5:1.4+1 B5:1.4+1 G5:1.4+1 D5:1.4+1 B5:1.4+1 B4:1.4+1 D5:1.4+1 | D4:1.4+1 D5:1.4+1 A5:1.4+1 F#5:1.4+1 D5:1.4+1 A5:1.4+1 A4:1.4+1 D5:1.4+1 D4:1.4+1 D5:1.4+1 A5:1.4+1 F#5:1.4+1 D5:1.4+1 A5:1.4+1 A4:1.4+1 D5:1.4+1' },
+        banjoHalf: { inst: 'banjo', vel: 0.06, notes: 'G4:1.4+2 B5:1.4+2 D5:1.4+2 B4:1.4+2 G4:1.4+2 B5:1.4+2 D5:1.4+2 B4:1.4+2 | C4:1.4+2 G5:1.4+2 C5:1.4+2 G4:1.4+2 C4:1.4+2 G5:1.4+2 C5:1.4+2 G4:1.4+2 | G4:1.4+2 B5:1.4+2 D5:1.4+2 B4:1.4+2 G4:1.4+2 B5:1.4+2 D5:1.4+2 B4:1.4+2 | D4:1.4+2 A5:1.4+2 D5:1.4+2 A4:1.4+2 D4:1.4+2 A5:1.4+2 D5:1.4+2 A4:1.4+2' },
+        steelMain: { inst: 'steel', vel: 0.095, notes: '.10 A4>B4~0.26:6 | .10 D4>E4~0.26:6 | .10 A4>B4~0.26:6 | .8 E4>F#4~0.3:8' },
+        steelBridge: { inst: 'steel', vel: 0.13, notes: 'D5>E5~0.34:10 B4>D5~0.24:6 | D5>E5~0.34:10 E5>G5~0.28:6 | A5>B5~0.36:10 G5>A5~0.26:6 | E5>F#5~0.38:12+16' },
+        leadMain: { inst: 'twang', vel: 0.24, gate: 0.92, notes: 'D5:2 E5:2 G5:3 E5 D5:2 B4:3 D5:3 | E5:3 G5:3 A5:4 G5:2 E5:4 | G5:2 A5:2 B5:4 A5:2 G5:2 E5:2 D5:2 | F#5:3 E5:3 D5:2 C5:2 B4:2 A4:2 G4:2' },
+        leadFinalSub: { inst: 'twangSub', vel: 0.14, gate: 0.92, notes: 'D4:2 E4:2 G4:3 E4 D4:2 B3:3 D4:3 | E4:3 G4:3 A4:4 G4:2 E4:4 | G4:2 A4:2 B4:4 A4:2 G4:2 E4:2 D4:2 | F#4:3 E4:3 D4:2 C4:2 B3:2 A3:2 G3:2' },
+        leadVerseA: { inst: 'twang', vel: 0.24, gate: 0.92, notes: 'B4:3+4 D5:3+4 B4:2+8 | E5:3+4 C5:3+12 | D5:3+4 G5:4+12 | F#5:3+4 D5:4+12' },
+        leadBridge: { inst: 'twang', vel: 0.24, gate: 0.92, notes: '.12 G5:3+4 | .12 E5:3+4 | .12 D5:3+4 | .12 F#5:4' },
+        drumsMain: {
+          tracks: [
+            { inst: 'kick', vel: 0.48, grid: 'x.......x.......' },
+            { inst: 'snare', vel: 0.31, grid: '....x.......x...' },
+            { inst: 'rim', note: 'G#5', vel: 0.2, grid: '....x.......x...' },
+          ],
+        },
+        brushes: { inst: 'brush', vel: 0.075, accentVel: 0.16, accentDurSec: 0.1, grid: 'x.xxX.x.x.xxX.x.' },
+        fillEnd: {
+          tracks: [
+            { inst: 'snare', vel: 0.24, durSec: 0.14, grid: '............x.x.' },
+            { inst: 'tom', vel: 0.26, grid: '...............x' },
+          ],
+        },
+      },
+      sections: [
+        { name: 'hookIntro', bars: 4, tracks: ['bassMain', 'strumFull', 'banjoHalf', 'leadMain', 'drumsMain', 'brushes', { pattern: 'fillEnd', fromBar: 3, toBar: 4 }] },
+        { name: 'verseA', bars: 4, tracks: ['bassMain', 'strumVerseA', 'steelMain', 'leadVerseA', 'drumsMain', 'brushes', { pattern: 'fillEnd', fromBar: 3, toBar: 4 }] },
+        { name: 'verseB', bars: 4, tracks: ['bassMain', 'strumFull', 'banjoHalf', 'steelMain', 'leadMain', 'drumsMain', 'brushes', { pattern: 'fillEnd', fromBar: 3, toBar: 4 }] },
+        { name: 'chorusA', bars: 8, tracks: ['bassMain', 'strumFull', 'banjoChorus', 'steelMain', 'leadMain', 'drumsMain', 'brushes', { pattern: 'fillEnd', fromBar: 7, toBar: 8 }] },
+        { name: 'bridge', bars: 4, tracks: [{ pattern: 'bassBridgeSparse', fromBar: 0, toBar: 2 }, { pattern: 'bassBridgeFull', fromBar: 2, toBar: 4 }, { pattern: 'strumBridgeSparse', fromBar: 0, toBar: 2 }, { pattern: 'strumBridgeFull', fromBar: 2, toBar: 4 }, 'steelBridge', 'leadBridge', { pattern: 'drumsMain', fromBar: 2, toBar: 4 }, 'brushes', { pattern: 'fillEnd', fromBar: 3, toBar: 4 }] },
+        { name: 'chorusFinal', bars: 8, tracks: ['bassMain', 'strumFull', 'banjoChorus', 'steelMain', 'leadMain', 'leadFinalSub', 'drumsMain', 'brushes', { pattern: 'fillEnd', fromBar: 7, toBar: 8 }] },
+      ],
+    },
+  });
+}(typeof window !== 'undefined' ? window : globalThis));
