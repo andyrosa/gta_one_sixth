@@ -146,10 +146,39 @@
     gap: 6px;
     pointer-events: auto;
   }
+  body.touch #top-controls {
+    position: fixed;
+    top: max(10px, env(safe-area-inset-top));
+    right: max(10px, env(safe-area-inset-right));
+    flex-direction: column;
+    align-items: flex-end;
+    flex-wrap: nowrap;
+    margin-left: 0;
+  }
+  body.touch #touch-bar {
+    flex-direction: column;
+    align-items: flex-end;
+    flex-wrap: nowrap;
+  }
   #btn-tough {
+    position: relative;
     border-color: #ffcf7899;
     color: #ffcf78;
   }
+  #btn-tough::before,
+  #btn-tough::after {
+    content: '';
+    position: absolute;
+    left: 8px;
+    right: 8px;
+    top: 50%;
+    height: 2px;
+    background: #ff4757e0;
+    border-radius: 1px;
+    pointer-events: none;
+  }
+  #btn-tough::before { transform: translateY(-50%) rotate(22deg); }
+  #btn-tough::after { transform: translateY(-50%) rotate(-22deg); }
   .touch-btn {
     appearance: none;
     border: 1px solid #dcd6ff44;
@@ -373,6 +402,12 @@
   }
   body.touch #rearview-pip {
     top: calc(max(10px, env(safe-area-inset-top)) + 56px);
+  }
+  @media (orientation: landscape) {
+    body.touch #rearview-pip {
+      top: max(10px, env(safe-area-inset-top));
+      left: max(50%, 368px);
+    }
   }
 </style>
 </head>
@@ -1617,6 +1652,7 @@ function buildIslandMesh() {
 
 const RADIO_VOLUME = 0.6;
 const POLICE_RADIO_SONG_ID = 'kingston-crossroads';
+const RADIO_BAG_BOUNDARY_GUARD = 3;
 const DEMO_RADIO_SONG_ID = 'westside-808';
 
 const FAMILY_GEARBOX = {
@@ -1695,6 +1731,8 @@ const sound = {
   wasDemo: false,
   musicPlayer: null,
   lastRadioId: null,
+  radioQueue: [],
+  recentRadioIds: [],
   gear: 0,
   shiftDipUntil: 0,
   lastEngineDistance: null,
@@ -1764,17 +1802,61 @@ const sound = {
     this.update();
   },
 
+  recordRadioHistory(songId) {
+    this.lastRadioId = songId;
+    this.recentRadioIds = this.recentRadioIds.filter(existingId => existingId !== songId);
+    this.recentRadioIds.push(songId);
+    if (this.recentRadioIds.length > RADIO_BAG_BOUNDARY_GUARD) {
+      this.recentRadioIds.shift();
+    }
+  },
+
+  refillRadioQueue() {
+    const songs = window.AudioEngine ? window.AudioEngine.SONGS : [];
+    const bag = songs.slice();
+    for (let slotIndex = bag.length - 1; slotIndex > 0; slotIndex--) {
+      const swapIndex = Math.floor(Math.random() * (slotIndex + 1));
+      const heldEntry = bag[slotIndex];
+      bag[slotIndex] = bag[swapIndex];
+      bag[swapIndex] = heldEntry;
+    }
+    const guardCount = Math.min(RADIO_BAG_BOUNDARY_GUARD, Math.floor(bag.length / 2));
+    const blockedIds = new Set(this.recentRadioIds.slice(-guardCount));
+    for (let leadIndex = 0; leadIndex < guardCount; leadIndex++) {
+      if (!blockedIds.has(bag[leadIndex].id)) continue;
+      for (let tailIndex = bag.length - 1; tailIndex >= guardCount; tailIndex--) {
+        if (!blockedIds.has(bag[tailIndex].id)) {
+          const heldEntry = bag[leadIndex];
+          bag[leadIndex] = bag[tailIndex];
+          bag[tailIndex] = heldEntry;
+          break;
+        }
+      }
+    }
+    this.radioQueue = bag;
+  },
+
+  drawNextRadioSong(excludeId) {
+    if (!window.AudioEngine || !window.AudioEngine.SONGS.length) return null;
+    if (this.radioQueue.length === 0 || (this.radioQueue.length === 1 && this.radioQueue[0].id === excludeId)) {
+      this.refillRadioQueue();
+    }
+    const pickIndex = excludeId && this.radioQueue[0].id === excludeId && this.radioQueue.length > 1 ? 1 : 0;
+    const [nextEntry] = this.radioQueue.splice(pickIndex, 1);
+    this.recordRadioHistory(nextEntry.id);
+    return nextEntry;
+  },
+
   nextSong() {
     const runningCar = game.car && game.car.kind !== 'wreck' ? game.car : null;
     if (!runningCar || !window.AudioEngine) return;
     if (!this.muted) this.activate();
     const excludeId = this.radio ? this.radio.id : this.lastRadioId;
-    const nextEntry = window.AudioEngine.pickRandomSong(excludeId);
+    const nextEntry = this.drawNextRadioSong(excludeId);
     if (!nextEntry) return;
     this.radioCar = runningCar;
     this.wasDemo = game.demo;
     this.radio = nextEntry;
-    this.lastRadioId = nextEntry.id;
     if (this.musicPlayer && !this.muted && !game.paused && !game.arrest) {
       this.musicPlayer.play(nextEntry.id, null);
     }
@@ -1787,11 +1869,10 @@ const sound = {
   advanceRadioSong() {
     const runningCar = game.car && game.car.kind !== 'wreck' ? game.car : null;
     if (!runningCar || !window.AudioEngine || !this.musicPlayer) return;
-    const songs = window.AudioEngine.SONGS;
-    const currentIndex = this.radio ? songs.findIndex(entry => entry.id === this.radio.id) : -1;
-    const nextEntry = songs[(currentIndex + 1) % songs.length];
+    const excludeId = this.radio ? this.radio.id : this.lastRadioId;
+    const nextEntry = this.drawNextRadioSong(excludeId);
+    if (!nextEntry) return;
     this.radio = nextEntry;
-    this.lastRadioId = nextEntry.id;
     const active = !this.muted && !game.paused && !document.hidden && document.hasFocus();
     if (active) {
       this.musicPlayer.play(nextEntry.id, null);
@@ -1953,9 +2034,9 @@ const sound = {
         : keepDemoRadio ? this.radio
         : game.demo ? window.AudioEngine.getSongById(DEMO_RADIO_SONG_ID)
         : runningCar.police ? window.AudioEngine.getSongById(POLICE_RADIO_SONG_ID)
-        : window.AudioEngine.pickRandomSong(this.lastRadioId);
+        : this.drawNextRadioSong(this.lastRadioId);
       if (this.radio) {
-        this.lastRadioId = this.radio.id;
+        this.recordRadioHistory(this.radio.id);
       }
       this.gear = 0;
       this.shiftDipUntil = 0;
@@ -4848,7 +4929,7 @@ function updateTouchHud(nearbyCar) {
   if (handbrakeHidden) input.touch.holds.handbrake.clear();
   setHidden(els.btnSprint, sprintHidden);
   if (sprintHidden) input.touch.holds.sprint.clear();
-  setText(els.btnInteract, canExit ? 'Exit' : nearbyCar && nearbyCar.police ? 'Commandeer' : 'Enter');
+  setText(els.btnInteract, canExit ? 'Exit Car' : nearbyCar && nearbyCar.police ? 'Commandeer' : 'Enter');
   setHidden(els.btnInteract, !(canExit || Boolean(nearbyCar)));
 }
 
