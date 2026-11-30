@@ -115,8 +115,6 @@
     pointer-events: auto;
   }
   [hidden] { display: none !important; }
-  body.demo #view { cursor: grab; }
-  body.demo #view.dragging { cursor: grabbing; }
   body.demo #info, body.demo #help,
   body.demo #touch-steer, body.demo #touch-right { display: none; }
   .touch-only { display: none; }
@@ -435,7 +433,6 @@
 
   <div id="msg" class="panel" role="status" hidden></div>
   <div id="demo-bar" class="panel" hidden>
-    <span id="demo-prompt"></span>
     <button id="btn-play" type="button" class="touch-btn bar-btn">Play</button>
   </div>
   <div id="error" class="panel" hidden></div>
@@ -2238,7 +2235,6 @@ function recordCheatTap() {
 // seed, the route is fixed, and traffic stands still off the route, because
 // random routes through moving traffic crashed into cars and got stuck.
 
-const DEMO_PROMPT = 'Drag to look';
 const DEMO_SATELLITE_FROM = 5.5;
 const DEMO_ROADSIDE_FROM = 8;
 // A run that somehow never passes the roadside camera still restarts.
@@ -2290,7 +2286,7 @@ const DEMO_PASS_FULL = 8;
 const DEMO_PASS_RAMP = 55;
 const DEMO_PREDICTION_STEP = 1 / 240;
 const DEMO_CHASE_ORBIT = 150 * Math.PI / 180;
-const demo = { trail: [], joinStraight: 0, police: [], passed: new Set(), userCamera: false };
+const demo = { trail: [], joinStraight: 0, police: [], passed: new Set() };
 
 const DEMO_CORNER_SPEED = Math.sqrt(TIRE_GRIP_G * GRAVITY * DEMO_CORNER_RADIUS);
 
@@ -2330,7 +2326,7 @@ function demoSlickTime(distance) {
 }
 
 function demoRoadsideEye() {
-  return game.demo && !demo.userCamera && game.time >= DEMO_ROADSIDE_FROM ? DEMO_ROADSIDE_EYE : null;
+  return game.demo && game.time >= DEMO_ROADSIDE_FROM ? DEMO_ROADSIDE_EYE : null;
 }
 
 // so the run can cut and start again. Each pass is remembered, because the
@@ -2389,7 +2385,6 @@ function startDemo() {
     : { phase: 'chasing', s: 0, behind: spec.behind, v: DEMO_CORNER_SPEED });
   updateDemoPolice(0);
   demo.passed = new Set();
-  demo.userCamera = false;
   game.camSatellite = false;
   game.camOrbit = DEMO_CHASE_ORBIT;
   game.camYaw = car.a;
@@ -2505,7 +2500,7 @@ function demoDrive(car) {
   if (satellite !== game.camSatellite) {
     game.camSatellite = satellite;
     game.camEye = null;
-    if (!demo.userCamera) game.camOrbit = 0;
+    game.camOrbit = 0;
   }
   const allowedSpeed = Math.sqrt(2 * DEMO_PLANNED_DECEL * Math.max(0, DEMO_END.x - car.x));
   // Positive steering turns the heading toward smaller angles, so steer against the error.
@@ -4378,11 +4373,13 @@ const SUN_DISTANCE = 620;
 const SUN_ANGLE = Math.atan2(SUN_DIR[0], SUN_DIR[2]);
 
 function pushSky(eye, inView) {
-  const sx = eye[0] + SUN_DIR[0] * SUN_DISTANCE;
-  const sy = eye[1] + SUN_DIR[1] * SUN_DISTANCE;
-  const sz = eye[2] + SUN_DIR[2] * SUN_DISTANCE;
-  pushInstance(skyList, sx, sy - 26, sz, SUN_ANGLE, 0, 0, 0, 52, 52, 52, PALETTE.sunHalo, NO_COLOR, NO_COLOR, 0);
-  pushInstance(skyList, sx - SUN_DIR[0] * 14, sy - 18, sz - SUN_DIR[2] * 14, SUN_ANGLE, 0, 0, 0, 36, 36, 36, PALETTE.sunCore, NO_COLOR, NO_COLOR, 0);
+  if (!game.camSatellite) {
+    const sx = eye[0] + SUN_DIR[0] * SUN_DISTANCE;
+    const sy = eye[1] + SUN_DIR[1] * SUN_DISTANCE;
+    const sz = eye[2] + SUN_DIR[2] * SUN_DISTANCE;
+    pushInstance(skyList, sx, sy - 26, sz, SUN_ANGLE, 0, 0, 0, 52, 52, 52, PALETTE.sunHalo, NO_COLOR, NO_COLOR, 0);
+    pushInstance(skyList, sx - SUN_DIR[0] * 14, sy - 18, sz - SUN_DIR[2] * 14, SUN_ANGLE, 0, 0, 0, 36, 36, 36, PALETTE.sunCore, NO_COLOR, NO_COLOR, 0);
+  }
 
   for (let i = 0; i < clouds.length; i++) {
     const cloud = clouds[i];
@@ -4495,7 +4492,7 @@ function renderFrame(dt) {
     game.camYaw = game.player.a;
   }
   if (game.demo) {
-    if (!demo.userCamera && !game.camSatellite && game.time < DEMO_ROADSIDE_FROM) {
+    if (!game.camSatellite && game.time < DEMO_ROADSIDE_FROM) {
       // The demo's chase camera rides ahead of the car, looking back at it,
       // so the police following behind stay in view; from behind the car,
       // even 35 degrees to the side, they were out of the frame.
@@ -4630,9 +4627,7 @@ function renderFrame(dt) {
     if (inView(lamp, perf.cullDist, 6)) pushLamp(lamp);
   }
   if (!game.car) pushHuman(game.player, PALETTE.mint);
-  // The satellite camera flies at or above cloud height, so clouds would
-  // hide the street.
-  if (!game.camSatellite) pushSky(eye, inView);
+  pushSky(eye, inView);
 
   let totalInstances = 0;
   for (const list of lists) totalInstances += list.count;
@@ -4761,7 +4756,6 @@ function initHud() {
     msg: $('msg'),
     soundState: $('sound-state'),
     demoBar: $('demo-bar'),
-    demoPrompt: $('demo-prompt'),
     help: $('help'),
     btnHelp: $('btn-help'),
     btnSkip: $('btn-skip'),
@@ -4790,7 +4784,6 @@ function updatePageState() {
   setClass(els.body, 'touch', input.touch.enabled);
   if (touchChanged) measurePip();
   setClass(els.body, 'wasted', arrested);
-  setClass(els.canvas, 'dragging', game.camDragging);
   setClass(els.rearviewPip, 'pip-hidden', !isRearviewActive());
   if (arrested) setText(els.arrestDetail, game.arrest.fine ? `\u2212$${game.arrest.fine}` : '');
   setClass(els.arrest, 'wasted', arrested);
@@ -4887,7 +4880,6 @@ function updateHud() {
   setText(els.msg, prompt);
 
   setHidden(els.demoBar, !game.demo || game.paused);
-  setText(els.demoPrompt, DEMO_PROMPT);
   const soundLabel = game.demo && !sound.isRunning() && !sound.muted ? 'Sound' : sound.muted ? 'Unmute' : 'Mute';
   setText(els.btnSound, soundLabel);
   const inRunningCar = Boolean(game.car && game.car.kind !== 'wreck');
@@ -5004,15 +4996,6 @@ function capturePointerSafely(element, pointerId) {
 
 function beginCameraDrag(event) {
   event.preventDefault();
-  if (game.demo && !demo.userCamera) {
-    const roadside = demoRoadsideEye();
-    if (roadside) {
-      const actor = getActor();
-      game.camOrbit = angleDiff(game.camYaw, Math.atan2(actor.x - roadside.x, actor.z - roadside.z));
-    }
-    demo.userCamera = true;
-    game.camEye = null;
-  }
   Object.assign(input.cameraDrag, { pointerId: event.pointerId, pointerType: event.pointerType, lastX: event.clientX });
   game.camDragging = true;
   capturePointerSafely(inputCanvasEl, event.pointerId);
@@ -5020,7 +5003,8 @@ function beginCameraDrag(event) {
 
 function onCanvasPointerDown(event) {
   const dragFree = input.cameraDrag.pointerId === null;
-  if (game.demo || game.paused) {
+  if (game.demo) return;
+  if (game.paused) {
     const dragButton = event.pointerType === 'mouse' ? event.button <= MOUSE_RIGHT_BUTTON : event.pointerType === 'touch';
     if (dragFree && dragButton) beginCameraDrag(event);
     return;

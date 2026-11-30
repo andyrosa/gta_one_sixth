@@ -15,7 +15,6 @@ On load, the game starts in Demo mode, playing a repeating scripted chase along 
 
 - Camera schedule in Demo mode: chase view from ahead of the car at 0 seconds, satellite view at 5.5 seconds, and a fixed roadside camera on the seawall side at 8 seconds.
 - Looping: a demo run ends and restarts after every chasing vehicle passes the roadside camera or after 30 seconds.
-- Orbiting in Demo mode: dragging on the canvas with a mouse button or finger orbits the camera freely until the run resets.
 - Starting live play: click or tap `Play`, or press any key except `M`. Pressing `M` (or tapping `Sound` on a touch screen) activates or mutes audio while keeping Demo mode active.
 - Returning to Demo mode: press `R` or tap `Restart`.
 
@@ -73,8 +72,8 @@ The top-left HUD displays active heat as one to three stars alongside cash, spee
 ## Cameras
 
 - Chase camera: tracks behind the actor, flips to look ahead when reversing faster than 5.0 mph (2.2 m/s), pulls inward to avoid clipping inside buildings, and stays at least 2.0 ft (0.61 m) above water level.
-- Satellite camera: looks down at a 45-degree angle from high behind the actor. Height scales with vehicle speed (minimum 80 ft (24 m), reaching 600 ft (180 m) at 100 mph (45 m/s)), clouds are hidden so streets stay unobstructed, and distance haze is reduced.
-- Camera orbit: dragging horizontally rotates the camera around the actor. Outside Demo mode, releasing the drag smoothly returns the camera behind the actor.
+- Satellite camera: looks down at a 45-degree angle from high behind the actor. Height scales with vehicle speed (minimum 80 ft (24 m), reaching 600 ft (180 m) at 100 mph (45 m/s)), the sun is hidden while clouds remain visible, and distance haze is reduced.
+- Camera orbit: dragging horizontally rotates the camera around the actor. Releasing the drag smoothly returns the camera behind the actor.
 
 ## Audio and Car Radio
 
@@ -102,7 +101,7 @@ The top-left HUD displays active heat as one to three stars alongside cash, spee
 | Mouse | Gas / brake (walk / back) | Move up / down from screen center (or move while captured) |
 | Mouse | Toggle chase / satellite view | Left click |
 | Mouse | Handbrake | Hold right button |
-| Mouse | Orbit camera | Middle-button drag (any button in Demo mode or while paused) |
+| Mouse | Orbit camera | Middle-button drag (any button while paused) |
 | Mouse | Capture / lock cursor | Double-click canvas (`Esc` releases) |
 | Touch | Move / gas / brake / steer | Bottom-left 2D joystick |
 | Touch | Sprint / Handbrake | Bottom-right `Sprint` / `Handbrake` hold button |
