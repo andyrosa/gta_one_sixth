@@ -52,17 +52,26 @@ The player can enter any non-wrecked vehicle moving slower than 45 mph (20 m/s) 
 - Streetlamps and pedestrians: hitting a corner streetlamp faster than 5.0 mph (2.2 m/s) knocks it down, slows the car slightly, and cuts its bulb light; hitting pedestrians launches them into the air.
 - Crash damage: colliding with a wall, building, tree, or other vehicle at 35 mph (16 m/s) or faster totals the car into a dark, crooked wreck that can no longer drive. Colliding at 70 mph (31 m/s) or faster triggers `WASTED` immediately.
 
-## Delivery Missions and Cash
+## Delivery Missions, Cash, and Winning
 
 A spinning gold beacon and ground ring mark the active mission objective, while the gold arrow in the top-left HUD points toward it relative to the camera direction.
 
 - Starting a job: drive into the gold pickup ring to start a timed 3-stop or 4-stop delivery route.
 - Checkpoints and payout: reaching each checkpoint ring before the countdown reaches zero advances to the next stop. Completing the final stop awards cash (at least \$300, scaled to route distance) and assigns a new mission.
 - Time expiry: letting the timer expire cancels the active run and moves the marker back to the pickup ring.
+- Persistent cash and win target: cash earned outside Cheat mode persists in browser `localStorage` across reloads, restarts, and calendar days until the player reaches \$1,000. The top-left HUD displays progress toward the target (for example, `$450 / $1,000`) alongside the remaining daily play time.
+- Celebration scene and 7-day break: reaching \$1,000 without using Cheat mode immediately records a 7-day play lock and resets saved cash to \$0, then plays a 10-second 3D celebration scene with an orbiting camera, fireworks, confetti, a victory fanfare, and a `YOU WIN` banner. Once the celebration ends, live play remains locked for 7 days while the lock panel displays the unlock date and countdown.
+
+## Daily Play Limit and Browser Mode Checks
+
+- Daily allowance: live play is limited to 15 minutes per local calendar day. Time counts only during unpaused live play while the browser tab is visible and focused; Demo mode, pauses, background tabs, and the celebration scene do not consume daily time.
+- Multi-tab and clock handling: remaining time syncs across open tabs through `localStorage`, and the highest observed wall-clock timestamp is stored so setting the system clock backward does not restore daily time or shorten the 7-day post-win lock.
+- Daily lock: when daily time reaches zero, live play ends and returns to the Demo mode background with `Play` hidden until local midnight.
+- Private and Guest Mode checks: the game requires working `localStorage` and runs best-effort browser checks for Chromium Guest Mode, Chromium Incognito storage quotas, Safari Private Browsing, and Firefox Private Browsing. When a private, Guest, or storage-blocked session is detected, live play is blocked with a notice to open a regular browser profile.
 
 ## Police Pursuit and WASTED
 
-The top-left HUD displays active heat as one to three stars alongside cash, speed, distance to target, and frame rate.
+The top-left HUD displays active heat as one to three stars alongside cash progress, remaining daily time, speed, distance to target, and frame rate.
 
 - Gaining heat: commandeering a moving traffic car or any police cruiser adds 1 heat star; colliding with a moving traffic car faster than 40 mph (18 m/s) adds 1 heat star (with a 1.7-second cooldown between reports). Heat caps at 3 stars.
 - Pursuit: up to 3 police cruisers from the city fleet activate flashing red-and-blue roof bars and pursue the player along streets using line-of-sight and road waypoints. A pursuing cruiser that gets stuck for 2.0 seconds reverses while steering to clear the obstacle.
@@ -115,5 +124,5 @@ Note on mouse steering: pressing a keyboard steering or throttle key hands that 
 ## Cheat Mode
 
 - Activating: type `sta` during play, or toggle mute/unmute 4 times within 2 seconds.
-- Effects: commandeers an existing intact sports car (or an existing intact regular car if no intact sports cars remain) at the raceway start line and prevents collisions from totaling the car or triggering `WASTED` (crashes bounce off instead).
+- Effects: commandeers an existing intact sports car (or an existing intact regular car if no intact sports cars remain) at the raceway start line, prevents collisions from totaling the car or triggering `WASTED` (crashes bounce off instead), and disables winning and cash persistence for the rest of that run until the player restarts with Cheat mode turned off.
 - Persistence and deactivating: Cheat mode remains active across restarts and `WASTED` respawns. Type `sta` again or click/tap the `Cheat` button in the top-right bar to turn it off.

@@ -362,6 +362,70 @@
   }
   @media (prefers-reduced-motion: reduce) { #arrest, #arrest.wasted { animation: none; } }
 
+  #celebration {
+    position: fixed;
+    inset: 0;
+    display: grid;
+    align-content: start;
+    justify-items: center;
+    gap: 10px;
+    padding-top: clamp(44px, 10vh, 96px);
+    text-align: center;
+    pointer-events: none;
+    background: radial-gradient(ellipse at 50% 42%, #ffdf6b1a 0%, #09102180 100%);
+  }
+  #celebration strong {
+    color: #ffdf6b;
+    font-size: clamp(44px, 11vw, 112px);
+    letter-spacing: .12em;
+    text-shadow: 0 0 32px #ff9f1caa, 0 5px 24px #000;
+  }
+  #celebration span {
+    color: #fff;
+    font-size: clamp(16px, 2.5vw, 22px);
+    font-weight: 600;
+    text-shadow: 0 2px 12px #000;
+    font-variant-numeric: tabular-nums;
+  }
+  body.celebrating #info,
+  body.celebrating #help,
+  body.celebrating #msg,
+  body.celebrating #demo-bar,
+  body.celebrating #touch-steer,
+  body.celebrating #touch-right { display: none; }
+
+  #lock-panel {
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    width: min(440px, 90vw);
+    padding: 20px 22px;
+    background: #14182bef;
+    border-color: #ffcf7866;
+    text-align: center;
+    pointer-events: auto;
+    user-select: text;
+    -webkit-user-select: text;
+  }
+  #lock-title {
+    margin: 0 0 10px;
+    font-size: 22px;
+    color: #ffcf78;
+  }
+  #lock-message {
+    margin: 0 0 8px;
+    color: #f7f5fa;
+    line-height: 1.5;
+  }
+  #lock-detail {
+    margin: 0;
+    color: #a0ffdf;
+    font-size: 13px;
+    line-height: 1.5;
+    font-variant-numeric: tabular-nums;
+  }
+  body.locked #demo-bar { display: none; }
+
   /* On a narrow screen there is no room beside the steering bar, and above
      it the help panel covered the character, so it moves to the top left,
      under the job panel. */
@@ -475,6 +539,15 @@
     <strong id="arrest-title">WASTED</strong>
     <span id="arrest-detail"></span>
   </div>
+  <div id="celebration" role="status" hidden>
+    <strong id="celebration-title">YOU WIN</strong>
+    <span id="celebration-detail"></span>
+  </div>
+  <section id="lock-panel" class="panel" role="status" aria-live="polite" hidden>
+    <h1 id="lock-title"></h1>
+    <p id="lock-message"></p>
+    <p id="lock-detail"></p>
+  </section>
 
 <script src="music-lab/audio-engine.js"></script>
 <script src="songs/kingston-crossroads.js"></script>
@@ -952,6 +1025,9 @@ const game = {
   camCut: false,
   // null, or the WASTED sequence in progress: { remaining, fine }.
   arrest: null,
+  // null, or the victory celebration sequence in progress.
+  celebration: null,
+  cheatUsedInRun: false,
 };
 
 // Cheat codes, typed as words during play. They stay on across restarts.
@@ -1992,12 +2068,27 @@ const sound = {
     }
   },
 
+  fireworkPop() {
+    if (!this.isReady()) return;
+    this.noiseBurst(2400 + Math.random() * 1400, 0.14, 0.22);
+    this.tone(1100 + Math.random() * 500, 420, 0.18, 0.08, 0.02, 'triangle');
+  },
+
   cue(kind) {
     if (kind === 'checkpoint') {
       this.tone(590, 640, 0.11, 0.15);
       this.tone(790, 850, 0.16, 0.15, 0.10);
     } else if (kind === 'complete') {
       [523, 659, 784, 1047].forEach((hz, i) => this.tone(hz, hz, 0.24, 0.15, i * 0.10, 'triangle'));
+    } else if (kind === 'win') {
+      const fanfareNotes = [523.25, 659.25, 783.99, 1046.5, 783.99, 1046.5, 1318.51, 1567.98];
+      fanfareNotes.forEach((noteHz, noteIndex) => {
+        this.tone(noteHz, noteHz, 0.34, 0.16, noteIndex * 0.11, 'triangle');
+      });
+      const triumphChord = [523.25, 659.25, 783.99, 1046.5];
+      triumphChord.forEach(chordHz => {
+        this.tone(chordHz, chordHz, 1.1, 0.11, fanfareNotes.length * 0.11, 'triangle');
+      });
     } else if (kind === 'start') {
       this.tone(440, 480, 0.13, 0.16);
       this.tone(659, 700, 0.19, 0.17, 0.12);
@@ -2024,8 +2115,8 @@ const sound = {
 
     // Comparing cars here, instead of hooking each place that sets game.car,
     // catches every way of entering or leaving a car: exit, wreck, arrest, restart.
-    // A wrecked car's radio and engine are dead.
-    const runningCar = game.car && game.car.kind !== 'wreck' ? game.car : null;
+    // A wrecked car's radio and engine are dead, and celebration silences them for the fanfare.
+    const runningCar = !game.celebration && game.car && game.car.kind !== 'wreck' ? game.car : null;
     if (runningCar !== this.radioCar) {
       const keepDemoRadio = game.demo && this.wasDemo && Boolean(this.radio);
       this.radioCar = runningCar;
@@ -2108,14 +2199,16 @@ const sound = {
     ramp(this.engine.gain.gain, baseGain * distanceGain);
 
     const actor = getActor();
-    let nearestCop = game.car && game.car.police ? 0 : Infinity;
-    for (const cop of game.cops) {
-      nearestCop = Math.min(nearestCop, dist2D(cop, actor));
+    let nearestCop = !game.celebration && game.car && game.car.police ? 0 : Infinity;
+    if (!game.celebration) {
+      for (const cop of game.cops) {
+        nearestCop = Math.min(nearestCop, dist2D(cop, actor));
+      }
     }
     ramp(this.siren.osc.frequency, 737 + 262 * Math.sin(t * 5.5));
-    ramp(this.siren.gain.gain, active ? 0.15 * clamp(1 - nearestCop / 105, 0, 1) ** 1.5 : 0);
+    ramp(this.siren.gain.gain, active && !game.celebration ? 0.15 * clamp(1 - nearestCop / 105, 0, 1) ** 1.5 : 0);
 
-    if (active && !game.car && game.player.moving && game.time >= this.nextStepAt) {
+    if (active && !game.celebration && !game.car && game.player.moving && game.time >= this.nextStepAt) {
       this.nextStepAt = game.time + (input.keys.has('shift') || isHeld('sprint') ? 0.24 : 0.38);
       this.noiseBurst(390 + Math.random() * 270, 0.073, 0.13);
     }
@@ -2206,6 +2299,7 @@ function finishArrest() {
   endPursuit();
   game.stage = -1;
   game.cash -= game.arrest.fine;
+  if (!game.cheatUsedInRun) persistSavedCash(game.cash);
   game.arrest = null;
   clearAllInput();
   if (cheats.noCrash) {
@@ -2266,10 +2360,13 @@ function putPlayerInFastCar() {
 }
 
 function setCheat(on) {
+  if (game.celebration) return;
   cheats.noCrash = on;
+  if (on && !game.demo) game.cheatUsedInRun = true;
   const carType = on ? putPlayerInFastCar() : null;
   const suffix = on && (carType === 'regular' || carType === 'none') ? '. No slick cars left.' : '';
-  say(`Cheat ${on ? 'on' : 'off'}${suffix}`, CHEAT_NOTE_SECONDS);
+  const winNotice = on ? ' (win disabled)' : '';
+  say(`Cheat ${on ? 'on' : 'off'}${winNotice}${suffix}`, CHEAT_NOTE_SECONDS);
 }
 
 function turnCheatOff() {
@@ -2278,6 +2375,7 @@ function turnCheatOff() {
 
 let cheatTyped = '';
 function trackCheatKey(event) {
+  if (game.celebration || getPlayLockState(Date.now()) !== null) return;
   if (event.repeat || event.key.length !== 1) return;
   cheatTyped = (cheatTyped + event.key.toLowerCase()).slice(-CHEAT_WORD.length);
   if (cheatTyped === CHEAT_WORD) {
@@ -2294,6 +2392,7 @@ function toggleMute() {
 // turns the cheat on, for touch screens that have no keyboard.
 const cheatTapTimes = [];
 function recordCheatTap() {
+  if (game.celebration || getPlayLockState(Date.now()) !== null) return;
   const now = performance.now();
   cheatTapTimes.push(now);
   while (cheatTapTimes.length > CHEAT_TAP_COUNT) cheatTapTimes.shift();
@@ -3856,6 +3955,691 @@ function generateMission(origin) {
   };
 }
 
+const PLAY_LIMIT_STORAGE_KEY = 'smallTheftAuto.playLimits.v1';
+const PLAY_LIMIT_STORAGE_PROBE_KEY = 'smallTheftAuto.storageProbe';
+const PLAY_LIMIT_STORAGE_PROBE_VALUE = 'ok';
+const DAILY_PLAY_LIMIT_MINUTES = 15;
+const SECONDS_PER_MINUTE = 60;
+const SECONDS_PER_HOUR = 3600;
+const SECONDS_PER_DAY = 86400;
+const MS_PER_SECOND = 1000;
+const DAILY_PLAY_LIMIT_SECONDS = DAILY_PLAY_LIMIT_MINUTES * SECONDS_PER_MINUTE;
+const DAILY_SAVE_INTERVAL_SECONDS = 5;
+const WIN_CASH_TARGET = 1000;
+const WEEKLY_BLOCK_DAYS = 7;
+const WEEKLY_BLOCK_MS = WEEKLY_BLOCK_DAYS * SECONDS_PER_DAY * MS_PER_SECOND;
+const PRIVATE_QUOTA_HEAP_MULTIPLIER = 2;
+const DEFAULT_JS_HEAP_LIMIT_BYTES = 1073741824;
+
+const CELEBRATION_DURATION_SECONDS = 10;
+const CELEBRATION_ORBIT_SPEED = TAU / CELEBRATION_DURATION_SECONDS;
+const CELEBRATION_CAMERA_DISTANCE = 13;
+const CELEBRATION_CAMERA_LIFT = 6.5;
+const CELEBRATION_FIREWORK_INTERVAL_SECONDS = 0.85;
+const CELEBRATION_FIREWORK_SPARK_COUNT = 26;
+const CELEBRATION_FIREWORK_MIN_RADIUS = 9;
+const CELEBRATION_FIREWORK_MAX_RADIUS = 24;
+const CELEBRATION_FIREWORK_MIN_HEIGHT = 13;
+const CELEBRATION_FIREWORK_MAX_HEIGHT = 24;
+const CELEBRATION_SPARK_LIFE_SECONDS = 1.45;
+const CELEBRATION_SPARK_MIN_SPEED = 6;
+const CELEBRATION_SPARK_MAX_SPEED = 14;
+const CELEBRATION_SPARK_GRAVITY = 10.5;
+const CELEBRATION_CONFETTI_COUNT = 140;
+const CELEBRATION_CONFETTI_RADIUS = 16;
+const CELEBRATION_CONFETTI_MIN_HEIGHT = 2;
+const CELEBRATION_CONFETTI_MAX_HEIGHT = 18;
+const CELEBRATION_CONFETTI_FALL_SPEED = 2.6;
+const CELEBRATION_COLORS = [
+  hexToRgb('ffdf6b'),
+  hexToRgb('ff5d73'),
+  hexToRgb('5ce1e6'),
+  hexToRgb('72f5c6'),
+  hexToRgb('ff8fab'),
+  hexToRgb('b892ff'),
+  hexToRgb('ffd166'),
+  hexToRgb('4cc9f0'),
+];
+
+const playLimits = {
+  dayKey: '',
+  usedSeconds: 0,
+  unsavedPlaySeconds: 0,
+  savedCash: 0,
+  blockedUntilMs: 0,
+  maxSeenMs: 0,
+  lastWinCash: 0,
+  cashDirty: false,
+};
+
+const privateMode = {
+  checking: true,
+  blocked: false,
+  reason: '',
+};
+
+function formatCash(amount) {
+  return '$' + Math.round(amount).toLocaleString('en-US');
+}
+
+function localDayKey(epochMs) {
+  const dateObj = new Date(epochMs);
+  const year = String(dateObj.getFullYear());
+  const month = String(dateObj.getMonth() + 1).padStart(2, '0');
+  const day = String(dateObj.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+function nextLocalMidnightMs(epochMs) {
+  const nextDay = new Date(epochMs);
+  nextDay.setHours(24, 0, 0, 0);
+  return nextDay.getTime();
+}
+
+function formatDailyCountdown(remainingSeconds) {
+  const wholeSeconds = Math.max(0, Math.ceil(remainingSeconds));
+  const minutes = Math.floor(wholeSeconds / SECONDS_PER_MINUTE);
+  const seconds = wholeSeconds % SECONDS_PER_MINUTE;
+  return `${minutes}:${String(seconds).padStart(2, '0')} left`;
+}
+
+function formatLongCountdown(remainingMs) {
+  const totalSeconds = Math.max(0, Math.ceil(remainingMs / MS_PER_SECOND));
+  if (totalSeconds < SECONDS_PER_MINUTE) return `${totalSeconds}s`;
+  const days = Math.floor(totalSeconds / SECONDS_PER_DAY);
+  const hours = Math.floor((totalSeconds % SECONDS_PER_DAY) / SECONDS_PER_HOUR);
+  const minutes = Math.floor((totalSeconds % SECONDS_PER_HOUR) / SECONDS_PER_MINUTE);
+  const parts = [];
+  if (days > 0) parts.push(`${days}d`);
+  if (hours > 0 || days > 0) parts.push(`${hours}h`);
+  parts.push(`${minutes}m`);
+  return parts.join(' ');
+}
+
+function formatUnlockDateTime(epochMs) {
+  return new Date(epochMs).toLocaleString(undefined, {
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+  });
+}
+
+function emptyStoredPlayLimits(nowMs) {
+  return {
+    dayKey: localDayKey(nowMs),
+    usedSeconds: 0,
+    savedCash: 0,
+    blockedUntilMs: 0,
+    maxSeenMs: nowMs,
+    lastWinCash: 0,
+  };
+}
+
+function normalizeFiniteNumber(value, minimum) {
+  return typeof value === 'number' && Number.isFinite(value) ? Math.max(minimum, value) : minimum;
+}
+
+function readStoredPlayLimits(nowMs) {
+  if (privateMode.blocked) return emptyStoredPlayLimits(nowMs);
+  let rawText = null;
+  try {
+    rawText = window.localStorage.getItem(PLAY_LIMIT_STORAGE_KEY);
+  } catch (storageError) {
+    privateMode.blocked = true;
+    privateMode.checking = false;
+    privateMode.reason = 'Browser storage is unavailable.';
+    console.error('playLimits: localStorage read failed', storageError);
+    return emptyStoredPlayLimits(nowMs);
+  }
+  if (!rawText) return emptyStoredPlayLimits(nowMs);
+  try {
+    const parsed = JSON.parse(rawText);
+    if (!parsed || typeof parsed !== 'object') return emptyStoredPlayLimits(nowMs);
+    const maxSeenMs = Math.max(nowMs, normalizeFiniteNumber(parsed.maxSeenMs, 0));
+    const currentDayKey = localDayKey(maxSeenMs);
+    const storedDayKey = typeof parsed.dayKey === 'string' ? parsed.dayKey : currentDayKey;
+    const usedSeconds = storedDayKey === currentDayKey
+      ? Math.min(DAILY_PLAY_LIMIT_SECONDS, normalizeFiniteNumber(parsed.usedSeconds, 0))
+      : 0;
+    const blockedUntilMs = normalizeFiniteNumber(parsed.blockedUntilMs, 0);
+    const savedCash = blockedUntilMs > maxSeenMs ? 0 : normalizeFiniteNumber(parsed.savedCash, 0);
+    const lastWinCash = normalizeFiniteNumber(parsed.lastWinCash, 0);
+    return {
+      dayKey: currentDayKey,
+      usedSeconds,
+      savedCash,
+      blockedUntilMs,
+      maxSeenMs,
+      lastWinCash,
+    };
+  } catch (parseError) {
+    console.error('playLimits: resetting malformed storage payload', parseError);
+    return emptyStoredPlayLimits(nowMs);
+  }
+}
+
+function advanceEffectiveNowMs(rawNowMs) {
+  const effectiveMs = Math.max(rawNowMs, playLimits.maxSeenMs);
+  playLimits.maxSeenMs = effectiveMs;
+  const currentDayKey = localDayKey(effectiveMs);
+  if (playLimits.dayKey !== currentDayKey) {
+    playLimits.dayKey = currentDayKey;
+    playLimits.usedSeconds = 0;
+    playLimits.unsavedPlaySeconds = 0;
+  }
+  return effectiveMs;
+}
+
+function syncPlayLimitsFromStorage(rawNowMs) {
+  const stored = readStoredPlayLimits(rawNowMs);
+  const effectiveMs = Math.max(rawNowMs, stored.maxSeenMs, playLimits.maxSeenMs);
+  const currentDayKey = localDayKey(effectiveMs);
+  playLimits.maxSeenMs = effectiveMs;
+  playLimits.dayKey = currentDayKey;
+  playLimits.usedSeconds = stored.dayKey === currentDayKey ? stored.usedSeconds : 0;
+  playLimits.blockedUntilMs = Math.max(stored.blockedUntilMs, playLimits.blockedUntilMs);
+  playLimits.lastWinCash = Math.max(stored.lastWinCash, playLimits.lastWinCash);
+  if (!playLimits.cashDirty) {
+    playLimits.savedCash = playLimits.blockedUntilMs > effectiveMs ? 0 : stored.savedCash;
+  }
+  return effectiveMs;
+}
+
+function flushPlayLimits(rawNowMs) {
+  if (privateMode.blocked) return;
+  const stored = readStoredPlayLimits(rawNowMs);
+  const effectiveMs = Math.max(rawNowMs, stored.maxSeenMs, playLimits.maxSeenMs);
+  const currentDayKey = localDayKey(effectiveMs);
+  const baseUsedSeconds = stored.dayKey === currentDayKey ? stored.usedSeconds : 0;
+  const mergedUsedSeconds = Math.min(DAILY_PLAY_LIMIT_SECONDS, baseUsedSeconds + playLimits.unsavedPlaySeconds);
+  const mergedBlockedUntilMs = Math.max(stored.blockedUntilMs, playLimits.blockedUntilMs);
+  const mergedSavedCash = mergedBlockedUntilMs > effectiveMs
+    ? 0
+    : playLimits.cashDirty ? playLimits.savedCash : stored.savedCash;
+  const mergedLastWinCash = playLimits.lastWinCash || stored.lastWinCash;
+
+  playLimits.dayKey = currentDayKey;
+  playLimits.usedSeconds = mergedUsedSeconds;
+  playLimits.unsavedPlaySeconds = 0;
+  playLimits.blockedUntilMs = mergedBlockedUntilMs;
+  playLimits.savedCash = mergedSavedCash;
+  playLimits.lastWinCash = mergedLastWinCash;
+  playLimits.maxSeenMs = effectiveMs;
+  playLimits.cashDirty = false;
+
+  const payload = {
+    dayKey: playLimits.dayKey,
+    usedSeconds: playLimits.usedSeconds,
+    savedCash: playLimits.savedCash,
+    blockedUntilMs: playLimits.blockedUntilMs,
+    maxSeenMs: playLimits.maxSeenMs,
+    lastWinCash: playLimits.lastWinCash,
+  };
+  try {
+    window.localStorage.setItem(PLAY_LIMIT_STORAGE_KEY, JSON.stringify(payload));
+  } catch (storageError) {
+    privateMode.blocked = true;
+    privateMode.checking = false;
+    privateMode.reason = 'Browser storage is unavailable.';
+    console.error('playLimits: localStorage write failed', storageError);
+  }
+}
+
+function persistSavedCash(cashAmount) {
+  playLimits.savedCash = Math.max(0, Math.round(cashAmount));
+  playLimits.cashDirty = true;
+  flushPlayLimits(Date.now());
+}
+
+function getRemainingDailySeconds(rawNowMs) {
+  advanceEffectiveNowMs(rawNowMs);
+  return Math.max(0, DAILY_PLAY_LIMIT_SECONDS - (playLimits.usedSeconds + playLimits.unsavedPlaySeconds));
+}
+
+function getPlayLockState(rawNowMs) {
+  if (privateMode.blocked) {
+    return {
+      kind: 'private',
+      reason: privateMode.reason,
+      unlockMs: 0,
+      remainingMs: 0,
+    };
+  }
+  if (privateMode.checking) {
+    return {
+      kind: 'checking',
+      reason: '',
+      unlockMs: 0,
+      remainingMs: 0,
+    };
+  }
+  const effectiveMs = advanceEffectiveNowMs(rawNowMs);
+  if (playLimits.blockedUntilMs > effectiveMs) {
+    return {
+      kind: 'weekly',
+      reason: '',
+      unlockMs: playLimits.blockedUntilMs,
+      remainingMs: playLimits.blockedUntilMs - effectiveMs,
+    };
+  }
+  if (playLimits.blockedUntilMs > 0 && playLimits.blockedUntilMs <= effectiveMs) {
+    playLimits.blockedUntilMs = 0;
+    flushPlayLimits(rawNowMs);
+  }
+  if (getRemainingDailySeconds(rawNowMs) <= 0) {
+    const unlockMs = nextLocalMidnightMs(effectiveMs);
+    return {
+      kind: 'daily',
+      reason: '',
+      unlockMs,
+      remainingMs: Math.max(0, unlockMs - effectiveMs),
+    };
+  }
+  return null;
+}
+
+function enforcePlayLock() {
+  if (game.celebration) return;
+  if (!game.demo) {
+    helpOpen = false;
+    returnToDemo();
+  }
+}
+
+function recordActivePlayTime(deltaSeconds, rawNowMs) {
+  const effectiveMs = advanceEffectiveNowMs(rawNowMs);
+  playLimits.unsavedPlaySeconds += deltaSeconds;
+  const remainingSeconds = DAILY_PLAY_LIMIT_SECONDS - (playLimits.usedSeconds + playLimits.unsavedPlaySeconds);
+  if (remainingSeconds <= 0) {
+    playLimits.unsavedPlaySeconds = Math.max(0, DAILY_PLAY_LIMIT_SECONDS - playLimits.usedSeconds);
+    flushPlayLimits(effectiveMs);
+    enforcePlayLock();
+    return true;
+  }
+  if (playLimits.unsavedPlaySeconds >= DAILY_SAVE_INTERVAL_SECONDS) {
+    flushPlayLimits(effectiveMs);
+    if (getPlayLockState(rawNowMs) !== null) {
+      enforcePlayLock();
+      return true;
+    }
+  }
+  return false;
+}
+
+function probeLocalStorage() {
+  try {
+    window.localStorage.setItem(PLAY_LIMIT_STORAGE_PROBE_KEY, PLAY_LIMIT_STORAGE_PROBE_VALUE);
+    const readBack = window.localStorage.getItem(PLAY_LIMIT_STORAGE_PROBE_KEY);
+    window.localStorage.removeItem(PLAY_LIMIT_STORAGE_PROBE_KEY);
+    return readBack === PLAY_LIMIT_STORAGE_PROBE_VALUE;
+  } catch (storageError) {
+    console.error('privateMode: localStorage probe failed', storageError);
+    return false;
+  }
+}
+
+function isChromiumBrowser() {
+  if (window.chrome) return true;
+  if (navigator.userAgentData && Array.isArray(navigator.userAgentData.brands)) {
+    return navigator.userAgentData.brands.some(brandEntry => /Chrom|Edge|Opera|Brave/i.test(brandEntry.brand));
+  }
+  return false;
+}
+
+function isFirefoxBrowser() {
+  return /Firefox\//i.test(navigator.userAgent);
+}
+
+function isSafariBrowser() {
+  return !isChromiumBrowser() && !isFirefoxBrowser() && /Apple/i.test(navigator.vendor || '');
+}
+
+function queryChromiumStorageQuotaBytes() {
+  if (navigator.webkitTemporaryStorage && typeof navigator.webkitTemporaryStorage.queryUsageAndQuota === 'function') {
+    return new Promise(resolve => {
+      navigator.webkitTemporaryStorage.queryUsageAndQuota(
+        (_usageBytes, quotaBytes) => resolve(quotaBytes),
+        () => resolve(null),
+      );
+    });
+  }
+  if (navigator.storage && typeof navigator.storage.estimate === 'function') {
+    return navigator.storage.estimate()
+      .then(estimate => (typeof estimate.quota === 'number' ? estimate.quota : null))
+      .catch(() => null);
+  }
+  return Promise.resolve(null);
+}
+
+function probeSafariIndexedDbBlob() {
+  if (!window.indexedDB) return Promise.resolve(false);
+  return new Promise(resolve => {
+    const dbName = 'smallTheftAutoPrivateProbe';
+    let request = null;
+    try {
+      request = window.indexedDB.open(dbName, 1);
+    } catch (_openError) {
+      resolve(true);
+      return;
+    }
+    request.onerror = () => resolve(true);
+    request.onupgradeneeded = () => {
+      const db = request.result;
+      if (!db.objectStoreNames.contains('probe')) db.createObjectStore('probe');
+    };
+    request.onsuccess = () => {
+      const db = request.result;
+      try {
+        const tx = db.transaction('probe', 'readwrite');
+        tx.objectStore('probe').put(new Blob(['probe']), 'item');
+        tx.oncomplete = () => {
+          db.close();
+          window.indexedDB.deleteDatabase(dbName);
+          resolve(false);
+        };
+        tx.onerror = () => {
+          db.close();
+          window.indexedDB.deleteDatabase(dbName);
+          resolve(true);
+        };
+      } catch (_txError) {
+        db.close();
+        window.indexedDB.deleteDatabase(dbName);
+        resolve(true);
+      }
+    };
+  });
+}
+
+async function detectPrivateOrGuestMode() {
+  const flagPrivate = reasonText => {
+    privateMode.blocked = true;
+    privateMode.reason = reasonText;
+  };
+  try {
+    // Browser private/guest APIs (WebAuthn conditional mediation and OPFS) are restricted to secure contexts.
+    if (!window.isSecureContext) {
+      privateMode.checking = false;
+      return;
+    }
+
+    if (isChromiumBrowser()) {
+      if (
+        typeof window.PublicKeyCredential === 'function' &&
+        typeof window.PublicKeyCredential.isConditionalMediationAvailable === 'function'
+      ) {
+        try {
+          const conditionalAvailable = await window.PublicKeyCredential.isConditionalMediationAvailable();
+          if (conditionalAvailable === false) {
+            flagPrivate('Guest Mode is blocked.');
+          }
+        } catch (_webAuthnError) {
+          // Treat unavailable WebAuthn mediation probe as inconclusive rather than a normal-mode failure.
+        }
+      }
+      if (!privateMode.blocked) {
+        const quotaBytes = await queryChromiumStorageQuotaBytes();
+        const heapLimitBytes = window.performance && window.performance.memory && window.performance.memory.jsHeapSizeLimit
+          ? window.performance.memory.jsHeapSizeLimit
+          : DEFAULT_JS_HEAP_LIMIT_BYTES;
+        if (typeof quotaBytes === 'number' && quotaBytes > 0 && quotaBytes < heapLimitBytes * PRIVATE_QUOTA_HEAP_MULTIPLIER) {
+          flagPrivate('Incognito or private browsing is blocked.');
+        }
+      }
+    } else if (isFirefoxBrowser()) {
+      if (navigator.storage && typeof navigator.storage.getDirectory === 'function') {
+        try {
+          await navigator.storage.getDirectory();
+        } catch (probeError) {
+          if (probeError && probeError.name === 'SecurityError') {
+            flagPrivate('Private browsing is blocked.');
+          }
+        }
+      }
+    } else if (isSafariBrowser()) {
+      if (navigator.storage && typeof navigator.storage.getDirectory === 'function') {
+        try {
+          await navigator.storage.getDirectory();
+        } catch (probeError) {
+          if (probeError && (probeError.name === 'SecurityError' || /unknown transient reason/i.test(String(probeError.message || '')))) {
+            flagPrivate('Private browsing is blocked.');
+          }
+        }
+      } else if (await probeSafariIndexedDbBlob()) {
+        flagPrivate('Private browsing is blocked.');
+      }
+    }
+  } finally {
+    privateMode.checking = false;
+    if (privateMode.blocked) enforcePlayLock();
+    if (els) updateHud();
+  }
+}
+
+function initPlayLimits() {
+  if (!probeLocalStorage()) {
+    privateMode.blocked = true;
+    privateMode.checking = false;
+    privateMode.reason = 'Browser storage is unavailable.';
+    return;
+  }
+  syncPlayLimitsFromStorage(Date.now());
+  flushPlayLimits(Date.now());
+
+  window.addEventListener('storage', storageEvent => {
+    if (storageEvent.key !== PLAY_LIMIT_STORAGE_KEY) return;
+    syncPlayLimitsFromStorage(Date.now());
+    if (!game.demo && !game.celebration && !game.cheatUsedInRun) {
+      game.cash = playLimits.savedCash;
+    }
+    if (!game.demo && !game.celebration && getPlayLockState(Date.now()) !== null) {
+      enforcePlayLock();
+    }
+  });
+
+  detectPrivateOrGuestMode();
+}
+
+function pickCelebrationColor() {
+  return CELEBRATION_COLORS[Math.floor(Math.random() * CELEBRATION_COLORS.length)];
+}
+
+function createConfettiParticle(origin, randomHeight) {
+  const groundY = groundHeightAt(origin.x, origin.z);
+  const angle = Math.random() * TAU;
+  const radius = 1.5 + Math.random() * CELEBRATION_CONFETTI_RADIUS;
+  const heightOffset = randomHeight
+    ? CELEBRATION_CONFETTI_MIN_HEIGHT + Math.random() * (CELEBRATION_CONFETTI_MAX_HEIGHT - CELEBRATION_CONFETTI_MIN_HEIGHT)
+    : CELEBRATION_CONFETTI_MAX_HEIGHT + Math.random() * 4;
+  return {
+    kind: 'confetti',
+    posX: origin.x + Math.sin(angle) * radius,
+    posY: groundY + heightOffset,
+    posZ: origin.z + Math.cos(angle) * radius,
+    velX: (Math.random() - 0.5) * 1.4,
+    velY: -(CELEBRATION_CONFETTI_FALL_SPEED * (0.7 + Math.random() * 0.6)),
+    velZ: (Math.random() - 0.5) * 1.4,
+    yaw: Math.random() * TAU,
+    pitch: Math.random() * TAU,
+    roll: Math.random() * TAU,
+    yawSpeed: (Math.random() - 0.5) * 6,
+    pitchSpeed: (Math.random() - 0.5) * 7,
+    rollSpeed: (Math.random() - 0.5) * 6,
+    scaleX: 0.24 + Math.random() * 0.14,
+    scaleY: 0.04,
+    scaleZ: 0.15 + Math.random() * 0.10,
+    color: pickCelebrationColor(),
+    age: 0,
+    life: Infinity,
+  };
+}
+
+function createCelebrationConfetti(origin) {
+  const particles = [];
+  for (let index = 0; index < CELEBRATION_CONFETTI_COUNT; index++) {
+    particles.push(createConfettiParticle(origin, true));
+  }
+  return particles;
+}
+
+function spawnCelebrationFirework(celebration, origin) {
+  const groundY = groundHeightAt(origin.x, origin.z);
+  const azimuth = Math.random() * TAU;
+  const distance = CELEBRATION_FIREWORK_MIN_RADIUS + Math.random() * (CELEBRATION_FIREWORK_MAX_RADIUS - CELEBRATION_FIREWORK_MIN_RADIUS);
+  const centerX = origin.x + Math.sin(azimuth) * distance;
+  const centerY = groundY + CELEBRATION_FIREWORK_MIN_HEIGHT + Math.random() * (CELEBRATION_FIREWORK_MAX_HEIGHT - CELEBRATION_FIREWORK_MIN_HEIGHT);
+  const centerZ = origin.z + Math.cos(azimuth) * distance;
+  const primaryColor = pickCelebrationColor();
+  const accentColor = pickCelebrationColor();
+
+  for (let sparkIndex = 0; sparkIndex < CELEBRATION_FIREWORK_SPARK_COUNT; sparkIndex++) {
+    const theta = Math.random() * TAU;
+    const cosPhi = Math.random() * 2 - 1;
+    const sinPhi = Math.sqrt(Math.max(0, 1 - cosPhi * cosPhi));
+    const speed = CELEBRATION_SPARK_MIN_SPEED + Math.random() * (CELEBRATION_SPARK_MAX_SPEED - CELEBRATION_SPARK_MIN_SPEED);
+    const sparkSize = 0.22 + Math.random() * 0.18;
+    celebration.particles.push({
+      kind: 'spark',
+      posX: centerX,
+      posY: centerY,
+      posZ: centerZ,
+      velX: Math.cos(theta) * sinPhi * speed,
+      velY: cosPhi * speed + 3.2,
+      velZ: Math.sin(theta) * sinPhi * speed,
+      yaw: Math.random() * TAU,
+      pitch: Math.random() * TAU,
+      roll: Math.random() * TAU,
+      yawSpeed: (Math.random() - 0.5) * 9,
+      pitchSpeed: (Math.random() - 0.5) * 9,
+      rollSpeed: (Math.random() - 0.5) * 9,
+      scaleX: sparkSize,
+      scaleY: sparkSize,
+      scaleZ: sparkSize,
+      color: sparkIndex % 3 === 0 ? accentColor : primaryColor,
+      age: 0,
+      life: CELEBRATION_SPARK_LIFE_SECONDS * (0.75 + Math.random() * 0.4),
+    });
+  }
+  sound.fireworkPop();
+}
+
+function beginCelebration(winningCash) {
+  const effectiveMs = advanceEffectiveNowMs(Date.now());
+  playLimits.blockedUntilMs = effectiveMs + WEEKLY_BLOCK_MS;
+  playLimits.savedCash = 0;
+  playLimits.lastWinCash = winningCash;
+  playLimits.cashDirty = true;
+  flushPlayLimits(effectiveMs);
+
+  if (document.pointerLockElement) document.exitPointerLock();
+  game.heat = 0;
+  game.unseenTime = 0;
+  game.copCooldown = 0;
+  endPursuit();
+  game.arrest = null;
+  game.paused = false;
+  game.camSatellite = false;
+  game.camDragging = false;
+  game.camOrbit = 0;
+  game.camEye = null;
+  helpOpen = false;
+  if (game.car) {
+    game.car.v = 0;
+    game.car.driveMode = 'N';
+  }
+  game.player.moving = false;
+  clearAllInput();
+
+  const actor = getActor();
+  game.celebration = {
+    remaining: CELEBRATION_DURATION_SECONDS,
+    elapsed: 0,
+    cash: winningCash,
+    nextFireworkAt: 0,
+    baseYaw: game.camYaw,
+    particles: createCelebrationConfetti(actor),
+  };
+  sound.cue('win');
+}
+
+function updateCelebration(deltaSeconds) {
+  const celebration = game.celebration;
+  if (!celebration) return;
+  celebration.elapsed += deltaSeconds;
+  celebration.remaining -= deltaSeconds;
+  const actor = getActor();
+  const actorGroundY = groundHeightAt(actor.x, actor.z);
+
+  if (celebration.elapsed >= celebration.nextFireworkAt) {
+    spawnCelebrationFirework(celebration, actor);
+    celebration.nextFireworkAt = celebration.elapsed + CELEBRATION_FIREWORK_INTERVAL_SECONDS;
+  }
+
+  for (let index = celebration.particles.length - 1; index >= 0; index--) {
+    const particle = celebration.particles[index];
+    particle.age += deltaSeconds;
+    if (particle.kind === 'spark') {
+      if (particle.age >= particle.life) {
+        celebration.particles.splice(index, 1);
+        continue;
+      }
+      particle.velY -= CELEBRATION_SPARK_GRAVITY * deltaSeconds;
+      const drag = Math.exp(-deltaSeconds * 1.15);
+      particle.velX *= drag;
+      particle.velZ *= drag;
+    } else {
+      particle.velX += Math.sin(celebration.elapsed * 2.4 + index) * 0.8 * deltaSeconds;
+      particle.velZ += Math.cos(celebration.elapsed * 2.1 + index) * 0.8 * deltaSeconds;
+    }
+
+    particle.posX += particle.velX * deltaSeconds;
+    particle.posY += particle.velY * deltaSeconds;
+    particle.posZ += particle.velZ * deltaSeconds;
+    particle.yaw += particle.yawSpeed * deltaSeconds;
+    particle.pitch += particle.pitchSpeed * deltaSeconds;
+    particle.roll += particle.rollSpeed * deltaSeconds;
+
+    if (particle.kind === 'confetti' && particle.posY < actorGroundY + 0.15) {
+      celebration.particles[index] = createConfettiParticle(actor, false);
+    }
+  }
+
+  if (celebration.remaining <= 0) {
+    game.celebration = null;
+    enforcePlayLock();
+  }
+}
+
+function pushCelebrationParticles() {
+  const celebration = game.celebration;
+  if (!celebration) return;
+  for (let index = 0; index < celebration.particles.length; index++) {
+    const particle = celebration.particles[index];
+    const lifeScale = particle.kind === 'spark'
+      ? Math.max(0.05, 1 - particle.age / particle.life)
+      : 1;
+    pushInstance(
+      skyList,
+      particle.posX,
+      particle.posY,
+      particle.posZ,
+      particle.yaw,
+      particle.pitch,
+      particle.roll,
+      0,
+      particle.scaleX * lifeScale,
+      particle.scaleY * lifeScale,
+      particle.scaleZ * lifeScale,
+      particle.color,
+      NO_COLOR,
+      NO_COLOR,
+      0,
+    );
+  }
+}
+
 function updateMission(dt) {
   const mission = game.mission;
   const target = getMissionTarget();
@@ -3878,8 +4662,16 @@ function updateMission(dt) {
     if (game.stage === mission.stops.length) {
       game.cash += mission.pay;
       game.stage = -1;
+      if (!game.cheatUsedInRun) {
+        persistSavedCash(game.cash);
+        if (game.cash >= WIN_CASH_TARGET) {
+          beginCelebration(game.cash);
+          return;
+        }
+      }
       game.mission = generateMission(getActor());
-      say(`Delivery complete. +$${mission.pay}`);
+      const cheatSuffix = game.cheatUsedInRun && game.cash >= WIN_CASH_TARGET ? ' (win disabled in Cheat mode)' : '';
+      say(`Delivery complete. +$${mission.pay}${cheatSuffix}`);
       sound.cue('complete');
     } else {
       say('Checkpoint reached.');
@@ -3890,6 +4682,8 @@ function updateMission(dt) {
 
 function resetGame() {
   game.arrest = null;
+  game.celebration = null;
+  game.cheatUsedInRun = Boolean(cheats.noCrash);
   seedRandom(RESET_SEED);
   game.player = { x: PLAYER_START.x, z: PLAYER_START.z, a: PLAYER_START.a, stride: 0, moving: false };
   game.car = null;
@@ -3973,7 +4767,8 @@ function resetGame() {
   game.mission = generateMission(game.player);
   game.stage = -1;
   game.timer = 0;
-  game.cash = 0;
+  syncPlayLimitsFromStorage(Date.now());
+  game.cash = game.demo ? 0 : playLimits.savedCash;
   game.heat = 0;
   game.unseenTime = 0;
   game.copCooldown = 0;
@@ -3997,6 +4792,7 @@ function resetGame() {
 }
 
 function exitDemo() {
+  if (getPlayLockState(Date.now()) !== null) return;
   game.demo = false;
   resetGame();
   if (cheats.noCrash) putPlayerInFastCar();
@@ -4004,6 +4800,8 @@ function exitDemo() {
 }
 
 function returnToDemo() {
+  if (game.celebration) return;
+  flushPlayLimits(Date.now());
   if (document.pointerLockElement) document.exitPointerLock();
   resetGame();
   startDemo();
@@ -4058,6 +4856,17 @@ function toggleVehicle() {
 
 function update(dt) {
   game.time += dt;
+  if (game.celebration) {
+    for (const cloud of clouds) {
+      cloud.x += cloud.speed * dt;
+      if (cloud.x > WORLD_END_X + CLOUD_WRAP) cloud.x = -CLOUD_WRAP;
+    }
+    updateCelebration(dt);
+    return;
+  }
+  if (!game.demo && !game.paused && !document.hidden && document.hasFocus()) {
+    if (recordActivePlayTime(dt, Date.now())) return;
+  }
   if (game.demo && demoFinished()) {
     resetGame();
     startDemo();
@@ -4536,7 +5345,7 @@ const REARVIEW_HALF_FOV_Y = 0.42;
 const REARVIEW_SIDE_SLOPE_PAD = 1.25;
 
 function isRearviewActive() {
-  return Boolean(game.car) && !game.demo && !game.camSatellite && !game.arrest;
+  return Boolean(game.car) && !game.demo && !game.camSatellite && !game.arrest && !game.celebration;
 }
 
 function setUniforms(target, vp, fogScale) {
@@ -4587,16 +5396,21 @@ function renderFrame(dt) {
   // it is expressed as a chase camera whose angle, distance, and lift land
   // exactly on that point, so culling and the look-at work unchanged.
   const roadside = demoRoadsideEye();
+  const celebrating = Boolean(game.celebration);
   const groundY = groundHeightAt(actor.x, actor.z);
   const focusY = groundY + (game.car ? 1.15 : 1.38);
-  const camAngle = roadside ? Math.atan2(actor.x - roadside.x, actor.z - roadside.z) : game.camYaw + game.camOrbit;
+  const camAngle = celebrating
+    ? game.celebration.baseYaw + game.celebration.elapsed * CELEBRATION_ORBIT_SPEED
+    : roadside ? Math.atan2(actor.x - roadside.x, actor.z - roadside.z) : game.camYaw + game.camOrbit;
   view.camAngle = camAngle;
   // The satellite view looks down at 45 degrees from high above and behind,
   // so the camera is as far behind the actor as it is high.
   const satelliteHeight = Math.max(SATELLITE_MIN_HEIGHT, game.car ? Math.abs(game.car.v) * SATELLITE_HEIGHT_PER_SPEED : 0);
-  const camDist = roadside ? Math.hypot(actor.x - roadside.x, actor.z - roadside.z)
+  const camDist = celebrating ? CELEBRATION_CAMERA_DISTANCE
+    : roadside ? Math.hypot(actor.x - roadside.x, actor.z - roadside.z)
     : game.camSatellite ? satelliteHeight : game.car ? 10.4 : 5.7;
-  const camLift = roadside ? roadside.y - focusY : game.camSatellite ? satelliteHeight : game.car ? 4.1 : 2.85;
+  const camLift = celebrating ? CELEBRATION_CAMERA_LIFT
+    : roadside ? roadside.y - focusY : game.camSatellite ? satelliteHeight : game.car ? 4.1 : 2.85;
   const sin = Math.sin(camAngle);
   const cos = Math.cos(camAngle);
 
@@ -4627,7 +5441,7 @@ function renderFrame(dt) {
 
   const aspect = w / h;
   const halfFovY = cameraHalfFovY(aspect);
-  const lookAhead = game.camSatellite || roadside ? 0 : game.car ? 3 : 1.25;
+  const lookAhead = celebrating || game.camSatellite || roadside ? 0 : game.car ? 3 : 1.25;
   // The satellite view's top edge looks down at 45 degrees minus halfFovY, so
   // it meets the sea at height / sin(45 deg - halfFovY); a fixed far distance
   // cut the sea off in a straight line below the sky at high speed.
@@ -4692,7 +5506,7 @@ function renderFrame(dt) {
 
   fxMesh.reset();
   appendShoreFoam(fxMesh);
-  appendBeaconMesh(fxMesh, target);
+  if (!celebrating) appendBeaconMesh(fxMesh, target);
   for (const list of lists) list.count = 0;
   for (let i = 0; i < game.peds.length; i++) {
     const ped = game.peds[i];
@@ -4709,6 +5523,7 @@ function renderFrame(dt) {
   }
   if (!game.car) pushHuman(game.player, PALETTE.mint);
   pushSky(eye, inView);
+  if (celebrating) pushCelebrationParticles();
 
   let totalInstances = 0;
   for (const list of lists) totalInstances += list.count;
@@ -4855,26 +5670,67 @@ function initHud() {
     btnSprint: $('btn-sprint'),
     arrest: $('arrest'),
     arrestDetail: $('arrest-detail'),
+    celebration: $('celebration'),
+    celebrationDetail: $('celebration-detail'),
+    lockPanel: $('lock-panel'),
+    lockTitle: $('lock-title'),
+    lockMessage: $('lock-message'),
+    lockDetail: $('lock-detail'),
   };
 }
 
-function updatePageState() {
+function updateLockPanel(lockState) {
+  const visible = !game.celebration && lockState !== null && lockState.kind !== 'checking';
+  setHidden(els.lockPanel, !visible);
+  if (!visible) return;
+  if (lockState.kind === 'private') {
+    setText(els.lockTitle, 'Private or Guest Mode Blocked');
+    setText(els.lockMessage, 'Small Theft Auto requires a regular browser window to track daily play limits.');
+    const reasonPrefix = lockState.reason ? `${lockState.reason} ` : '';
+    setText(els.lockDetail, `${reasonPrefix}Open this page in a normal browser profile.`);
+  } else if (lockState.kind === 'weekly') {
+    const winCashPart = playLimits.lastWinCash > 0 ? ` (${formatCash(playLimits.lastWinCash)})` : '';
+    setText(els.lockTitle, 'You Won!');
+    setText(els.lockMessage, `Live play is locked for ${WEEKLY_BLOCK_DAYS} days after winning${winCashPart}.`);
+    setText(els.lockDetail, `Unlocks ${formatUnlockDateTime(lockState.unlockMs)} (${formatLongCountdown(lockState.remainingMs)} left)`);
+  } else if (lockState.kind === 'daily') {
+    setText(els.lockTitle, 'Daily Limit Reached');
+    setText(els.lockMessage, `You used all ${DAILY_PLAY_LIMIT_MINUTES} minutes of play for today.`);
+    setText(els.lockDetail, `Unlocks ${formatUnlockDateTime(lockState.unlockMs)} (${formatLongCountdown(lockState.remainingMs)} left)`);
+  }
+}
+
+function updatePageState(lockState) {
   const arrested = Boolean(game.arrest);
+  const celebrating = Boolean(game.celebration);
+  const locked = !celebrating && lockState !== null;
   const touchChanged = els.body.classList.contains('touch') !== input.touch.enabled;
   setClass(els.body, 'demo', game.demo);
   setClass(els.body, 'touch', input.touch.enabled);
   if (touchChanged) measurePip();
   setClass(els.body, 'wasted', arrested);
+  setClass(els.body, 'celebrating', celebrating);
+  setClass(els.body, 'locked', locked);
   setClass(els.rearviewPip, 'pip-hidden', !isRearviewActive());
   if (arrested) setText(els.arrestDetail, game.arrest.fine ? `\u2212$${game.arrest.fine}` : '');
   setClass(els.arrest, 'wasted', arrested);
   setHidden(els.arrest, !arrested);
+  if (celebrating) {
+    const countdownSeconds = Math.max(1, Math.ceil(game.celebration.remaining));
+    setText(
+      els.celebrationDetail,
+      `${formatCash(game.celebration.cash)} earned  /  ${WEEKLY_BLOCK_DAYS}-day break starts in ${countdownSeconds}s`,
+    );
+  }
+  setHidden(els.celebration, !celebrating);
+  updateLockPanel(lockState);
   setText(els.soundState, sound.muted ? 'unmute' : 'mute');
   setClass(els.btnHandbrake, 'active', isHeld('handbrake'));
   setClass(els.btnSprint, 'active', isHeld('sprint'));
 }
 
 function messageText(nearbyCar) {
+  if (game.celebration) return '';
   if (game.paused) return input.touch.enabled ? 'Paused · Tap Resume' : 'Paused · Esc to resume';
   if (game.demo) return '';
   if (game.time < game.noteUntil) return game.note;
@@ -4888,7 +5744,7 @@ function updateJoystick() {
   const keys = input.keys;
   const touch = input.touch;
   const wrecked = Boolean(game.car && game.car.kind === 'wreck');
-  const steerHidden = game.demo || game.paused || Boolean(game.arrest) || wrecked;
+  const steerHidden = game.demo || game.paused || Boolean(game.arrest) || Boolean(game.celebration) || wrecked;
   setHidden(els.touchSteer, steerHidden);
   if (steerHidden && touch.steerPointerId !== null) clearTouchStick();
 
@@ -4912,7 +5768,8 @@ function updateJoystick() {
 }
 
 function updateTouchHud(nearbyCar) {
-  const controlsHidden = game.demo || game.paused || Boolean(game.arrest);
+  const celebrating = Boolean(game.celebration);
+  const controlsHidden = game.demo || game.paused || Boolean(game.arrest) || celebrating;
   const inCar = Boolean(game.car);
   const wrecked = Boolean(game.car && game.car.kind === 'wreck');
   const handbrakeHidden = !inCar || wrecked;
@@ -4920,10 +5777,10 @@ function updateTouchHud(nearbyCar) {
   const canExit = inCar && (Math.abs(game.car.v) < EXIT_MAX_SPEED || wrecked);
 
   setText(els.btnCam, game.camSatellite ? 'Chase' : 'Satellite');
-  setHidden(els.btnCam, game.demo);
+  setHidden(els.btnCam, game.demo || celebrating);
   setText(els.btnPause, game.paused ? 'Resume' : 'Pause');
-  setHidden(els.btnPause, game.demo);
-  setHidden(els.btnRestart, game.demo);
+  setHidden(els.btnPause, game.demo || celebrating);
+  setHidden(els.btnRestart, game.demo || celebrating);
   setHidden(els.touchRight, controlsHidden);
   setHidden(els.btnHandbrake, handbrakeHidden);
   if (handbrakeHidden) input.touch.holds.handbrake.clear();
@@ -4934,7 +5791,9 @@ function updateTouchHud(nearbyCar) {
 }
 
 function updateHud() {
-  updatePageState();
+  const nowMs = Date.now();
+  const lockState = getPlayLockState(nowMs);
+  updatePageState(lockState);
   const actor = getActor();
   const target = getMissionTarget();
 
@@ -4948,29 +5807,32 @@ function updateHud() {
       : `Checkpoint ${game.stage + 1}/${mission.stops.length} · ${Math.ceil(game.timer)}s`
   ));
 
+  const cashText = `${formatCash(game.cash)} / ${formatCash(WIN_CASH_TARGET)}`;
+  const timeText = formatDailyCountdown(getRemainingDailySeconds(nowMs));
   const speedText = game.car ? `${Math.round(Math.abs(game.car.v) * MPH_PER_MPS)} mph` : 'On foot';
   const airText = !game.car && game.submergedTime > 0
     ? `  /  Air ${Math.ceil(Math.max(0, UNDERWATER_AIR_SECONDS - game.submergedTime))}s`
     : '';
   const stars = game.heat ? `  /  ${'★'.repeat(game.heat)}` : '';
-  setText(els.stats, `$${game.cash}  /  ${speedText}  /  ${Math.round(dist2D(actor, target))} m  /  ${perf.displayFps} fps${airText}${stars}`);
+  setText(els.stats, `${cashText}  /  ${timeText}  /  ${speedText}  /  ${Math.round(dist2D(actor, target))} m  /  ${perf.displayFps} fps${airText}${stars}`);
 
   const nearbyCar = game.car ? null : findNearbyCar();
   const prompt = messageText(nearbyCar);
   setHidden(els.msg, !prompt);
   setText(els.msg, prompt);
 
-  setHidden(els.demoBar, !game.demo || game.paused);
+  const celebrating = Boolean(game.celebration);
+  setHidden(els.demoBar, !game.demo || game.paused || celebrating || lockState !== null);
   const soundLabel = game.demo && !sound.isRunning() && !sound.muted ? 'Sound' : sound.muted ? 'Unmute' : 'Mute';
   setText(els.btnSound, soundLabel);
   const inRunningCar = Boolean(game.car && game.car.kind !== 'wreck');
-  const skipVisible = !game.paused && !game.arrest && inRunningCar && (!game.demo || sound.isReady());
+  const skipVisible = !game.paused && !game.arrest && !celebrating && inRunningCar && (!game.demo || sound.isReady());
   setHidden(els.btnSkip, !skipVisible);
-  const showHelp = !game.demo && !input.touch.enabled && (helpOpen || game.paused);
+  const showHelp = !game.demo && !celebrating && !input.touch.enabled && (helpOpen || game.paused);
   setHidden(els.help, !showHelp);
-  setHidden(els.btnHelp, game.demo || input.touch.enabled);
+  setHidden(els.btnHelp, game.demo || celebrating || input.touch.enabled);
   els.btnHelp.setAttribute('aria-expanded', String(showHelp));
-  setHidden(els.btnTough, !cheats.noCrash);
+  setHidden(els.btnTough, !cheats.noCrash || celebrating);
 
   updateJoystick();
   if (input.touch.enabled) updateTouchHud(nearbyCar);
@@ -5038,6 +5900,10 @@ function onGameKey(e) {
   e.preventDefault();
 
   if (!e.repeat && !sound.muted && k !== 'm') sound.activate();
+  if (game.celebration) {
+    if (k === 'm' && !e.repeat) toggleMute();
+    return;
+  }
   if (k === 'escape' && !e.repeat) {
     if (!game.paused && helpOpen) helpOpen = false;
     else togglePause();
@@ -5084,7 +5950,7 @@ function beginCameraDrag(event) {
 
 function onCanvasPointerDown(event) {
   const dragFree = input.cameraDrag.pointerId === null;
-  if (game.demo) return;
+  if (game.demo || game.celebration) return;
   if (game.paused) {
     const dragButton = event.pointerType === 'mouse' ? event.button <= MOUSE_RIGHT_BUTTON : event.pointerType === 'touch';
     if (dragFree && dragButton) beginCameraDrag(event);
@@ -5141,7 +6007,7 @@ function applyTouchStick(clientX, clientY) {
 }
 
 function onStickPointerDown(event) {
-  if (game.paused || game.demo) return;
+  if (game.paused || game.demo || game.celebration) return;
   event.preventDefault();
   event.stopPropagation();
   enableTouchUi();
@@ -5153,7 +6019,7 @@ function onStickPointerDown(event) {
 
 // Listening on window keeps steering and throttle active while the uncaptured cursor is outside the canvas.
 function onMouseDriveMove(e) {
-  if (game.paused || game.demo) return;
+  if (game.paused || game.demo || game.celebration) return;
   syncMouseActor();
   const dx = clamp(e.movementX || 0, -MAX_POINTER_DELTA, MAX_POINTER_DELTA);
   const dy = clamp(e.movementY || 0, -MAX_POINTER_DELTA, MAX_POINTER_DELTA);
@@ -5204,7 +6070,7 @@ function onPointerUp(event) {
 
 function bindTouchHold(holdName, buttonEl) {
   buttonEl.addEventListener('pointerdown', event => {
-    if (game.paused || game.demo) return;
+    if (game.paused || game.demo || game.celebration) return;
     event.preventDefault();
     event.stopPropagation();
     enableTouchUi();
@@ -5219,12 +6085,16 @@ function installInput(canvasEl) {
   window.addEventListener('keyup', e => input.keys.delete(e.key.toLowerCase()));
   for (const eventName of ['blur', 'pagehide']) {
     window.addEventListener(eventName, () => {
+      flushPlayLimits(Date.now());
       clearAllInput();
       sound.update();
     });
   }
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) clearAllInput();
+    if (document.hidden) {
+      flushPlayLimits(Date.now());
+      clearAllInput();
+    }
     sound.update();
   });
   window.addEventListener('pointerdown', event => {
@@ -5248,7 +6118,7 @@ function installInput(canvasEl) {
   inputCanvasEl.addEventListener('auxclick', e => { if (e.button === 1) e.preventDefault(); });
   inputCanvasEl.addEventListener('pointerdown', onCanvasPointerDown);
   inputCanvasEl.addEventListener('dblclick', () => {
-    if (input.touch.enabled || game.paused || game.demo || document.pointerLockElement === inputCanvasEl) return;
+    if (input.touch.enabled || game.paused || game.demo || game.celebration || document.pointerLockElement === inputCanvasEl) return;
     try { inputCanvasEl.requestPointerLock?.()?.catch(() => {}); } catch (_) { /* Unlocked input still works. */ }
   });
   document.addEventListener('pointerlockchange', () => {
@@ -5286,17 +6156,17 @@ function installInput(canvasEl) {
   });
 
   const tapButtons = {
-    'btn-skip': () => { if (!game.paused && !game.arrest) sound.nextSong(); },
-    'btn-help': () => { if (!game.demo) helpOpen = !helpOpen; },
+    'btn-skip': () => { if (!game.paused && !game.arrest && !game.celebration) sound.nextSong(); },
+    'btn-help': () => { if (!game.demo && !game.celebration) helpOpen = !helpOpen; },
     'btn-tough': () => turnCheatOff(),
-    'btn-interact': () => { if (!game.paused && !game.demo) game.interactQueued = true; },
-    'btn-cam': () => { if (!game.demo) toggleSatellite(); },
+    'btn-interact': () => { if (!game.paused && !game.demo && !game.celebration) game.interactQueued = true; },
+    'btn-cam': () => { if (!game.demo && !game.celebration) toggleSatellite(); },
     'btn-sound': () => {
       if (game.demo && !sound.isRunning() && !sound.muted) sound.activate();
       else toggleMute();
     },
-    'btn-pause': () => { if (!game.demo) togglePause(); },
-    'btn-restart': () => { if (!game.demo) returnToDemo(); },
+    'btn-pause': () => { if (!game.demo && !game.celebration) togglePause(); },
+    'btn-restart': () => { if (!game.demo && !game.celebration) returnToDemo(); },
   };
   for (const [id, onClick] of Object.entries(tapButtons)) {
     const button = $(id);
@@ -5349,6 +6219,7 @@ try {
   initRenderer(canvas, buildIslandMesh());
   initHud();
   installInput(canvas);
+  initPlayLimits();
   resetGame();
   startDemo();
   renderFrame(FIRST_FRAME_SECONDS);
